@@ -1,69 +1,14 @@
-import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight, ArrowUpRight, LockKeyhole, Sparkles, Zap, ShieldCheck } from "lucide-react";
+import { tools, toolGroups } from "@/lib/catalog";
+import { ToolIcon } from "@/components/WorkspaceShell";
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+  return <main>
+    <div className="mb-8 flex flex-wrap items-start justify-between gap-6"><div><p className="eyebrow"><span className="pulse-dot"/> YOUR PRIVATE DOCUMENT WORKSPACE</p><h1 className="mt-4 text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl">Your documents. <span className="text-emerald-300">Your control.</span></h1><p className="mt-3 max-w-2xl text-sm leading-7 text-zinc-400 sm:text-base">Edit, convert, sign and organize documents right in your browser. No accounts, subscriptions, watermarks or file uploads.</p></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-4 py-2 text-xs font-medium text-emerald-300"><ShieldCheck className="mr-1 inline" size={14}/> Local processing</span></div>
+    <div className="hero-panel"><div className="relative z-10 max-w-lg"><p className="mb-2 text-xs font-medium uppercase tracking-[.15em] text-emerald-300">Ready when you are</p><h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">What are we working on today?</h2><p className="mt-3 text-sm leading-7 text-zinc-400">Pick a tool to get started. Your files never leave this device during document processing.</p><div className="mt-6 flex flex-wrap gap-3"><Link href="/edit-pdf/" className="button-primary">Annotate a PDF <ArrowRight size={17}/></Link><Link href="/merge-pdf/" className="button-secondary">Merge PDFs <ArrowUpRight size={16}/></Link></div></div><div className="hero-art" aria-hidden="true"><div className="hero-paper hero-paper-1"/><div className="hero-paper hero-paper-2"/><div className="hero-paper hero-paper-3"><div className="h-2 w-24 rounded bg-emerald-400/50"/><div className="mt-4 h-2 w-32 rounded bg-white/20"/><div className="mt-2 h-2 w-24 rounded bg-white/20"/><div className="mt-2 h-2 w-28 rounded bg-white/20"/></div></div></div>
+    <div className="mt-6 grid gap-3 sm:grid-cols-3"><div className="stat-panel"><LockKeyhole size={20} className="text-emerald-300"/><div><h3>Private by design</h3><p>Your document stays here</p></div></div><div className="stat-panel"><Zap size={20} className="text-emerald-300"/><div><h3>Instant access</h3><p>No sign-in or onboarding</p></div></div><div className="stat-panel"><Sparkles size={20} className="text-emerald-300"/><div><h3>Free forever</h3><p>No paywalls or watermarks</p></div></div></div>
+    {toolGroups.map((group) => <section className="mt-10" key={group}><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold text-zinc-100">{group}</h2><span className="text-xs text-zinc-500">{tools.filter((tool) => tool.category === group).length} tools</span></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{tools.filter((tool) => tool.category === group).map((tool) => <Link className="tool-card group" href={`/${tool.id}/`} key={tool.id}><div className="flex items-start justify-between"><span className="tool-card-icon"><ToolIcon id={tool.id} size={22}/></span><ArrowUpRight size={16} className="text-zinc-600 transition group-hover:text-emerald-300"/></div><h3 className="mt-5 font-medium text-zinc-100">{tool.title}</h3><p className="mt-2 text-sm leading-6 text-zinc-500">{tool.description}</p></Link>)}</div></section>)}
+    <p className="mt-10 text-center text-xs text-zinc-600">Some tools intentionally use simplified conversions. Each page explains exactly what is preserved and what is not.</p>
+  </main>;
 }

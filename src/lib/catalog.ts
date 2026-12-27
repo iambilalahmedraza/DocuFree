@@ -1,0 +1,39 @@
+export type ToolId =
+  | "edit-pdf" | "merge-pdf" | "split-pdf" | "compress-pdf" | "rotate-pdf" | "organize-pdf" | "sign-pdf"
+  | "pdf-to-image" | "image-to-pdf" | "pdf-to-word" | "word-to-pdf" | "extract-text"
+  | "edit-word" | "edit-excel" | "compress-image" | "image-to-text";
+
+export type ToolCategory = "PDF essentials" | "Convert" | "Documents" | "Images & OCR";
+
+export type Tool = {
+  id: ToolId;
+  title: string;
+  description: string;
+  category: ToolCategory;
+  icon: string;
+  accepts: string;
+  multiple?: boolean;
+  note?: string;
+};
+
+export const tools: Tool[] = [
+  { id: "edit-pdf", title: "Annotate PDF", description: "Add a text note to an existing PDF page.", category: "PDF essentials", icon: "file-pen", accepts: ".pdf,application/pdf", note: "Adds text on top of the page. It does not alter or erase existing PDF text." },
+  { id: "merge-pdf", title: "Merge PDF", description: "Combine PDFs into one file in upload order.", category: "PDF essentials", icon: "files", accepts: ".pdf,application/pdf", multiple: true },
+  { id: "split-pdf", title: "Extract PDF pages", description: "Create a new PDF from selected pages.", category: "PDF essentials", icon: "scissors", accepts: ".pdf,application/pdf" },
+  { id: "compress-pdf", title: "Compress PDF", description: "Rasterize pages at reduced image quality.", category: "PDF essentials", icon: "minimize-2", accepts: ".pdf,application/pdf", note: "Lossy compression: text becomes non-selectable and visual quality can decrease. Not recommended for archival PDFs." },
+  { id: "rotate-pdf", title: "Rotate PDF", description: "Rotate all PDF pages clockwise.", category: "PDF essentials", icon: "rotate-cw", accepts: ".pdf,application/pdf" },
+  { id: "organize-pdf", title: "Organize PDF", description: "Reorder, remove, and retain PDF pages.", category: "PDF essentials", icon: "list-ordered", accepts: ".pdf,application/pdf" },
+  { id: "sign-pdf", title: "Sign PDF", description: "Draw a signature and place it on a page.", category: "PDF essentials", icon: "pen-line", accepts: ".pdf,application/pdf", note: "Creates a visual signature, not a cryptographic digital signature." },
+  { id: "pdf-to-image", title: "PDF to PNG", description: "Export PDF pages as PNG images in a ZIP.", category: "Convert", icon: "images", accepts: ".pdf,application/pdf" },
+  { id: "image-to-pdf", title: "Images to PDF", description: "Combine JPEG, PNG, or WebP images into a PDF.", category: "Convert", icon: "image-plus", accepts: "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp", multiple: true },
+  { id: "pdf-to-word", title: "PDF to Word (text)", description: "Extract selectable text to a DOCX file.", category: "Convert", icon: "file-text", accepts: ".pdf,application/pdf", note: "Text-only conversion. Original PDF layout, tables, and images are not preserved. Scanned PDFs require OCR." },
+  { id: "word-to-pdf", title: "Word to PDF (text)", description: "Convert a DOCX to a readable text-first PDF.", category: "Convert", icon: "file-type", accepts: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", note: "Text-first conversion. Complex formatting, images, columns, and page breaks may differ." },
+  { id: "extract-text", title: "Extract PDF text", description: "Download selectable text from PDF pages.", category: "Convert", icon: "text-search", accepts: ".pdf,application/pdf" },
+  { id: "edit-word", title: "Word editor", description: "Open a DOCX, edit rich text, and export DOCX.", category: "Documents", icon: "file-pen-line", accepts: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", note: "Rebuilds a simple DOCX; complex original formatting may not be preserved." },
+  { id: "edit-excel", title: "Spreadsheet editor", description: "Edit CSV or basic XLSX cells and export XLSX.", category: "Documents", icon: "table-2", accepts: ".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", note: "Basic values on the first sheet only. Export does not preserve formulas, charts, styling, or multiple sheets." },
+  { id: "compress-image", title: "Compress image", description: "Resize and compress JPEG, PNG, or WebP files.", category: "Images & OCR", icon: "image-down", accepts: "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" },
+  { id: "image-to-text", title: "Image OCR", description: "Recognize English text from an image.", category: "Images & OCR", icon: "scan-text", accepts: "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp", note: "English OCR language files may download from Tesseract's public CDN on first use. Your document image stays in the browser." },
+];
+
+export const toolGroups: ToolCategory[] = ["PDF essentials", "Convert", "Documents", "Images & OCR"];
+export const toolById = (id: string) => tools.find((tool) => tool.id === id);
