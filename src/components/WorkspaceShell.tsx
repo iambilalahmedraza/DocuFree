@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import ThemeSwitcher from "@/components/ThemeSwitcher";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Command, FilePen, Files, Scissors, Minimize2, RotateCw, ListOrdered, PenLine, Images, ImagePlus, FileText, FileType, TextSearch, FilePenLine, Table2, ImageDown, ScanText, Menu, Search, ShieldCheck, X, PanelLeftClose, PanelLeftOpen, House } from "lucide-react";
@@ -52,7 +53,7 @@ export default function WorkspaceShell({ children }: { children: React.ReactNode
         <div className="border-t border-white/10 px-4 py-4">{!collapsed && <><div className="mb-3 flex items-center gap-2 text-xs text-emerald-300"><ShieldCheck size={15}/> Your files stay yours</div><div className="flex items-center gap-4 text-xs text-zinc-500"><Link href="/privacy/" className="hover:text-white">Privacy</Link><Link href="/about/" className="hover:text-white">About</Link></div></>}</div>
       </aside>
       <div className="main-column">
-        <header className="topbar"><div className="flex min-w-0 items-center gap-3"><button className="icon-button lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={21}/></button><span className="text-zinc-500">Workspace</span><span className="text-zinc-700">/</span><span className="truncate font-medium text-zinc-200">{active?.title || (pathname.includes("privacy") ? "Privacy" : pathname.includes("about") ? "About" : "Overview")}</span></div><button className="top-search" onClick={() => setSearchOpen(true)}><Search size={16}/><span className="hidden sm:inline">Search tools</span><kbd className="ml-4 hidden rounded border border-white/10 px-1.5 py-0.5 text-[10px] sm:inline">âŒ˜ K</kbd></button></header>
+        <header className="topbar"><div className="flex min-w-0 items-center gap-3"><button className="icon-button lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={21}/></button><span className="text-zinc-500">Workspace</span><span className="text-zinc-700">/</span><span className="truncate font-medium text-zinc-200">{active?.title || (pathname.includes("privacy") ? "Privacy" : pathname.includes("about") ? "About" : "Overview")}</span></div><div className="flex shrink-0 items-center gap-3"><ThemeSwitcher/><button className="top-search" onClick={() => setSearchOpen(true)}><Search size={16}/><span className="hidden sm:inline">Search tools</span><kbd className="ml-4 hidden rounded border border-white/10 px-1.5 py-0.5 text-[10px] sm:inline">âŒ˜ K</kbd></button></div></header>
         <div className="page-wrap">{children}</div>
         <footer className="border-t border-white/10 px-6 py-5 text-center text-xs text-zinc-600">DocuFree Â· Free forever Â· Local-first tools Â· No accounts or document uploads</footer>
       </div>
@@ -60,4 +61,5 @@ export default function WorkspaceShell({ children }: { children: React.ReactNode
     </div>
   );
 }
+
 

@@ -110,3 +110,280 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media (min-width: 1050px) { .hero-art { display: block; } }
 @media (max-width: 1023px) { .sidebar { position: fixed; left: 0; width: 248px; transform: translateX(-100%); transition: transform .2s; } .sidebar-mobile-open { transform: translateX(0); } .main-column { width: 100%; } }
 @media (max-width: 540px) { .hero-panel { min-height: 290px; } .topbar { height: 60px; } .page-wrap { padding: 19px; } }
+
+/* Theme switcher */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+.theme-toggle:hover {
+  background: var(--secondary);
+  border-color: var(--ring);
+}
+
+.theme-sun { display: none; }
+.theme-moon { display: block; }
+
+.light .theme-sun { display: block; }
+.light .theme-moon { display: none; }
+
+/* Light theme tokens */
+:root.light {
+  color-scheme: light;
+  --background: #f7f8fa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --primary: #047857;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f2;
+  --muted: #f0f2f4;
+  --muted-foreground: #64748b;
+  --accent: #e2f5eb;
+  --border: #dce2e5;
+  --ring: #059669;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #18181b;
+  --sidebar-border: #e2e8f0;
+}
+
+.light :focus-visible {
+  outline-color: #059669;
+}
+
+.light .sidebar {
+  background: #ffffff;
+  border-color: #e2e8f0;
+}
+
+.light .topbar {
+  background: #ffffff;
+  border-color: #e2e8f0;
+}
+
+.light .brand-logo {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.light .icon-button {
+  color: #64748b;
+}
+
+.light .icon-button:hover {
+  background: #eef2f4;
+  color: #18181b;
+}
+
+.light .nav-heading {
+  color: #64748b;
+}
+
+.light .nav-item {
+  color: #52525b;
+}
+
+.light .nav-item:hover {
+  color: #18181b;
+  background: #f0f2f4;
+}
+
+.light .nav-active {
+  color: #047857;
+  background: #dcfce7;
+}
+
+.light .nav-active:hover {
+  color: #065f46;
+  background: #d1fae5;
+}
+
+.light .top-search {
+  color: #64748b;
+  background: #f8fafc;
+  border-color: #dce2e5;
+}
+
+.light .top-search:hover {
+  color: #18181b;
+  border-color: #059669;
+}
+
+.light .eyebrow {
+  color: #047857;
+}
+
+.light .pulse-dot {
+  background: #059669;
+  box-shadow: 0 0 0 4px #05966920;
+}
+
+.light .hero-panel {
+  border-color: #c7e4d4;
+  background:
+    radial-gradient(circle at 95% 90%, #c3ebd5 0, transparent 43%),
+    linear-gradient(125deg, #eef9f2, #ffffff 64%);
+}
+
+.light .hero-paper {
+  border-color: #b8d8c6;
+  box-shadow: 0 25px 50px #065f461a;
+}
+
+.light .hero-paper-1 { background: #b9e3cd; }
+.light .hero-paper-2 { background: #d4eddf; }
+.light .hero-paper-3 { background: #ffffff; }
+
+.light .stat-panel,
+.light .tool-card,
+.light .workspace-panel {
+  background: #ffffff;
+  border-color: #dce2e5;
+}
+
+.light .stat-panel p {
+  color: #64748b;
+}
+
+.light .tool-card:hover {
+  background: #f4fbf7;
+  border-color: #86c9a5;
+}
+
+.light .tool-card-icon,
+.light .tool-title-icon,
+.light .icon-box {
+  color: #047857;
+  background: #e5f7ed;
+  border-color: #c1e5d1;
+}
+
+.light .button-primary {
+  color: #ffffff;
+  background: #047857;
+}
+
+.light .button-primary:hover:not(:disabled) {
+  background: #065f46;
+}
+
+.light .button-secondary {
+  color: #334155;
+  background: #ffffff;
+  border-color: #dce2e5;
+}
+
+.light .button-secondary:hover:not(:disabled) {
+  background: #edf8f1;
+  border-color: #059669;
+}
+
+.light .upload-zone {
+  background: #f8fcf9;
+  border-color: #a8cbb8;
+}
+
+.light .upload-zone:hover,
+.light .upload-active {
+  background: #e5f7ed;
+  border-color: #059669;
+}
+
+.light .form-control {
+  background: #ffffff;
+  color: #18181b;
+  border-color: #d1d5db;
+}
+
+.light .form-control:focus {
+  border-color: #059669;
+  box-shadow: 0 0 0 2px #0596691b;
+}
+
+.light .field-label {
+  color: #334155;
+}
+
+.light .field-hint {
+  color: #64748b;
+}
+
+.light .word-surface {
+  background: #e9edf0;
+}
+
+.light .word-paper {
+  box-shadow: 0 15px 60px #00000015;
+}
+
+.light .sheet-head {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #dce2e5;
+}
+
+.light .prose-panel h2 {
+  color: #18181b;
+}
+
+.light .prose-panel p:not(.eyebrow) {
+  color: #475569;
+}
+
+/* Compatibility with existing Tailwind utility colors */
+.light .text-white,
+.light .text-zinc-100,
+.light .text-zinc-200 {
+  color: #18181b;
+}
+
+.light .text-zinc-300,
+.light .text-zinc-400 {
+  color: #475569;
+}
+
+.light .text-zinc-500,
+.light .text-zinc-600 {
+  color: #64748b;
+}
+
+.light .text-zinc-700 {
+  color: #94a3b8;
+}
+
+.light .text-emerald-300,
+.light .text-emerald-400 {
+  color: #047857;
+}
+
+.light [class~="border-white/10"],
+.light [class~="border-white/15"] {
+  border-color: #dce2e5;
+}
+
+.light [class~="bg-white/[.04]"] {
+  background: #f8fafc;
+}
+
+.light [class~="bg-[#202024]"] {
+  background: #ffffff;
+}
+
+.light [class~="hover:bg-white/10"]:hover {
+  background: #eef2f4;
+}
+
+.light [class~="hover:text-white"]:hover {
+  color: #18181b;
+}
+
