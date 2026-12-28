@@ -130,7 +130,7 @@ export function reconstructPdf(pages: PdfTextPage[]): EditablePdf {
     marginY: nearest(firstLines[0].y - firstLines[0].size, 18, 100),
   };
   const blocks: JSONContent[] = [];
-  for (const page of populated) {
+  for (const [pageIndex, page] of populated.entries()) {
     const lines = groupLines(page.runs);
     if (!lines.length) continue;
     const rightBoundary = Math.max(...lines.map((line) => line.right));
@@ -168,7 +168,19 @@ export function reconstructPdf(pages: PdfTextPage[]): EditablePdf {
         paragraph = {
           type: "paragraph",
           attrs: {
-            textAlign: center ? "center" : "left",
+            textAlign: center
+              ? "center"
+              : line.left > format.marginX + page.width * 0.18 &&
+                  Math.abs(line.right - rightBoundary) < 12
+                ? "right"
+                : "left",
+            indentLeft:
+              center ||
+              (line.left > format.marginX + page.width * 0.18 &&
+                Math.abs(line.right - rightBoundary) < 12)
+                ? 0
+                : Math.round(nearest(line.left - format.marginX, 0, 120)),
+            pageBreakBefore: pageIndex > 0 && !previous,
             // Preserve section breathing room without fixing the next line's position.
             spaceBefore: previous
               ? Math.round(

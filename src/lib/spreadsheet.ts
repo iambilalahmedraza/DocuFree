@@ -1,4 +1,6 @@
 import JSZip from "jszip";
+import { validateOfficeArchive } from "./office-archive";
+import { styleRegistry, readCellStyles, type CellStyle } from "./sheet-styles";
 import { columnLabel } from "./sheet-formulas";
 
 export type Matrix = string[][];
@@ -99,7 +101,11 @@ function columnIndex(address: string) {
   );
 }
 
-export type WorkbookSheet = { name: string; rows: Matrix };
+export type WorkbookSheet = {
+  name: string;
+  rows: Matrix;
+  styles?: Record<string, CellStyle>;
+};
 const xmlParser = (text: string) => {
   const xml = new DOMParser().parseFromString(text, "application/xml");
   if (xml.getElementsByTagName("parsererror").length)
@@ -117,7 +123,9 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
       throw new Error("This editor supports up to 500 rows and 50 columns.");
     return [{ name: "Sheet 1", rows }];
   }
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const buffer = await file.arrayBuffer();
+  validateOfficeArchive(buffer);
+  const zip = await JSZip.loadAsync(buffer);
   const workbook = zip.file("xl/workbook.xml"),
     rels = zip.file("xl/_rels/workbook.xml.rels");
   if (!workbook || !rels) throw new Error("Workbook metadata is missing.");
@@ -139,6 +147,10 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
         ).join(""),
       )
     : [];
+  const styleFile = zip.file("xl/styles.xml");
+  const cellStyles = styleFile
+    ? readCellStyles(xmlParser(await styleFile.async("text")))
+    : [];
   const tabs = Array.from(wb.getElementsByTagName("sheet"));
   if (!tabs.length || tabs.length > 20)
     throw new Error("This editor supports 1–20 worksheets.");
@@ -158,6 +170,7 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
     if (!worksheet) throw new Error("Worksheet is missing.");
     const xml = xmlParser(await worksheet.async("text"));
     const table: Matrix = [];
+    const styles: Record<string, CellStyle> = {};
     for (const row of Array.from(xml.getElementsByTagName("row"))) {
       const rowIndex = Number(row.getAttribute("r") || table.length + 1) - 1;
       if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex > 499)
@@ -170,6 +183,9 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
         if (column < 0) continue;
         if (column > 49)
           throw new Error("Worksheet exceeds the 50-column limit.");
+        const style = cellStyles[Number(cell.getAttribute("s") || 0)];
+        if (style && Object.keys(style).length)
+          styles[columnLabel(column) + (rowIndex + 1)] = style;
         const type = cell.getAttribute("t");
         const raw = cell.getElementsByTagName("v")[0]?.textContent || "";
         const inline = cell.getElementsByTagName("is")[0];
@@ -207,6 +223,7 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
     sheets.push({
       name: tab.getAttribute("name") || `Sheet ${sheets.length + 1}`,
       rows: table.length ? table : [[""]],
+      styles,
     });
   }
   return sheets;
@@ -219,10 +236,11 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
   if (!sheets.length || sheets.length > 20)
     throw new Error("Workbook must contain 1–20 sheets.");
   const zip = new JSZip();
+  const registry = styleRegistry();
   const contentTypes: string[] = [],
     rels: string[] = [],
     names: string[] = [];
-  sheets.forEach(({ name, rows: matrix }, index) => {
+  sheets.forEach(({ name, rows: matrix, styles }, index) => {
     const id = index + 1;
     if (
       !name.trim() ||
@@ -240,7 +258,9 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
         const cells = row
           .map((value, c) => {
             const ref = `${columnLabel(c)}${r + 1}`;
-            if (!value) return "";
+            const styleIndex = registry.index(styles?.[ref]);
+            const styleAttr = styleIndex ? ` s="${styleIndex}"` : "";
+            if (!value) return styleIndex ? `<c r="${ref}"${styleAttr}/>` : "";
             // Invalid XML control characters would create a corrupt workbook.
             if (
               [...value].some(
@@ -255,10 +275,10 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
                 "A cell contains unsupported control characters.",
               );
             if (safeSpreadsheetFormula(value))
-              return `<c r="${ref}"><f>${escapeXml(value.slice(1))}</f></c>`;
+              return `<c r="${ref}"${styleAttr}><f>${escapeXml(value.slice(1))}</f></c>`;
             if (isExcelNumber(value))
-              return `<c r="${ref}"><v>${value}</v></c>`;
-            return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value.startsWith("'=") ? value.slice(1) : value)}</t></is></c>`;
+              return `<c r="${ref}"${styleAttr}><v>${value}</v></c>`;
+            return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t xml:space="preserve">${escapeXml(value.startsWith("'=") ? value.slice(1) : value)}</t></is></c>`;
           })
           .join("");
         return `<row r="${r + 1}">${cells}</row>`;
@@ -278,6 +298,13 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
       `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`,
     );
   });
+  zip.file("xl/styles.xml", registry.xml());
+  contentTypes.push(
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+  );
+  rels.push(
+    '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
+  );
   zip.file(
     "[Content_Types].xml",
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${contentTypes.join("")}</Types>`,

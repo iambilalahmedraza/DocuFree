@@ -34,8 +34,11 @@ export async function pageCount(file: File): Promise<number> {
 export async function openPdf(file: File) {
   if (file.size === 0 || file.size > 100 * 1024 * 1024)
     throw new Error("Use a non-empty PDF up to 100 MB.");
+  const data = new Uint8Array(await file.arrayBuffer());
+  if (!new TextDecoder().decode(data.subarray(0, 1024)).includes("%PDF-"))
+    throw new Error("Invalid PDF file.");
   const mod = await pdfjs();
-  return mod.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  return mod.getDocument({ data });
 }
 
 function boundedRenderScale(width: number, height: number, requested: number) {

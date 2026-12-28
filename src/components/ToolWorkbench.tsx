@@ -30,8 +30,13 @@ import PdfDocumentWorkspace from "./PdfDocumentWorkspace";
 import PdfPageOrganizer from "./PdfPageOrganizer";
 import WordEditor from "./WordEditor";
 import SheetEditor from "./SheetEditor";
+import dynamic from "next/dynamic";
+const AdvancedTools=dynamic(()=>import("./AdvancedTools"));
+const ResumeBuilder=dynamic(()=>import("./ResumeBuilder"));
 
 export default function ToolWorkbench({ tool }: { tool: Tool }) {
+  if (tool.id === "resume-builder") return <ResumeBuilder/>;
+  if (["protect-pdf","unlock-pdf","watermark-pdf","fill-pdf","ocr-pdf","resize-image","bulk-convert"].includes(tool.id)) return <AdvancedTools key={tool.id} id={tool.id}/>;
   if (tool.id === "edit-pdf" || tool.id === "pdf-to-word")
     return <PdfDocumentWorkspace docxOutput={tool.id === "pdf-to-word"} />;
   if (tool.id === "sign-pdf") return <PdfInlineEditor signing />;

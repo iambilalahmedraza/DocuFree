@@ -1,12 +1,21 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState, useMemo, type CSSProperties } from "react";
 import {
   useEditor,
   EditorContent,
   Extension,
   type JSONContent,
 } from "@tiptap/react";
+import { usePathname } from "next/navigation";
+import { useRecovery } from "@/hooks/useRecovery";
+import RecoveryControls from "./RecoveryControls";
+import {
+  textMatches,
+  selectMatch,
+  replaceMatches,
+} from "@/lib/document-editing";
+import { importDocxFormatting } from "@/lib/docx-import";
 import type { DocumentFormat } from "@/lib/pdf-document";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
@@ -48,6 +57,9 @@ type RichNode = {
     level?: number;
     textAlign?: string;
     spaceBefore?: number;
+    spaceAfter?: number;
+    indentLeft?: number;
+    pageBreakBefore?: boolean;
     src?: string;
     width?: number;
     height?: number;
@@ -203,6 +215,30 @@ const ParagraphSpacing = Extension.create({
       {
         types: ["paragraph", "heading"],
         attributes: {
+          pageBreakBefore: {
+            default: false,
+            parseHTML: (element) => element.hasAttribute("data-page-break"),
+            renderHTML: (a) =>
+              a.pageBreakBefore ? { "data-page-break": "true" } : {},
+          },
+          spaceAfter: {
+            default: 0,
+            renderHTML: (a) =>
+              Number(a.spaceAfter) > 0
+                ? {
+                    style: `margin-bottom:${Math.min(72, Number(a.spaceAfter))}pt`,
+                  }
+                : {},
+          },
+          indentLeft: {
+            default: 0,
+            renderHTML: (a) =>
+              Number(a.indentLeft) > 0
+                ? {
+                    style: `margin-left:${Math.min(144, Number(a.indentLeft))}pt`,
+                  }
+                : {},
+          },
           spaceBefore: {
             default: 0,
             renderHTML: (attributes) => {
@@ -229,16 +265,19 @@ export default function WordEditor({
     name: string;
     content: JSONContent;
     format?: DocumentFormat;
+    recoveryKey?: string;
   };
 }) {
   const [name, setName] = useState(initialDocument?.name || "document");
   const [zoom, setZoom] = useState(100);
-  const format = initialDocument?.format || {
-    width: 595.28,
-    height: 841.89,
-    marginX: 54,
-    marginY: 54,
-  };
+  const [format, setFormat] = useState<DocumentFormat>(
+    initialDocument?.format || {
+      width: 595.28,
+      height: 841.89,
+      marginX: 54,
+      marginY: 54,
+    },
+  );
   const pageStyle = {
     "--doc-page-width": `${format.width}pt`,
     "--doc-page-height": `${format.height}pt`,
@@ -281,6 +320,63 @@ export default function WordEditor({
     },
   });
 
+  const pathname = usePathname();
+  const [findOpen, setFindOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [matchIndex, setMatchIndex] = useState(-1);
+  const doc = editor?.state.doc;
+  const matches = useMemo(
+    () => (doc ? textMatches(doc, query, matchCase) : []),
+    [doc, query, matchCase],
+  );
+  const snapshot = useMemo(
+    () =>
+      doc ? { name, format, content: doc.toJSON() as JSONContent } : undefined,
+    [doc, name, format],
+  );
+  const recovery = useRecovery(
+    "document:" +
+      pathname +
+      (initialDocument
+        ? ":" + (initialDocument.recoveryKey || initialDocument.name)
+        : ""),
+    snapshot,
+    (restored) => {
+      editor?.commands.setContent(restored.content);
+      setName(restored.name);
+      setFormat(restored.format);
+    },
+  );
+  function pageBreak() {
+    editor
+      ?.chain()
+      .focus()
+      .splitBlock()
+      .setParagraph()
+      .updateAttributes("paragraph", { pageBreakBefore: true })
+      .run();
+  }
+  function findNext() {
+    if (!editor || !matches.length) return;
+    const i = (matchIndex + 1) % matches.length;
+    setMatchIndex(i);
+    selectMatch(editor, matches[i]);
+  }
+  function replace(all: boolean) {
+    if (!editor || !matches.length) return;
+    const targets = all
+      ? matches
+      : [matches[Math.max(0, Math.min(matchIndex, matches.length - 1))]];
+    replaceMatches(editor, targets, replacement);
+    setMatchIndex(-1);
+    setFeedback(
+      `Replaced ${targets.length} occurrence${targets.length === 1 ? "" : "s"}.`,
+    );
+  }
+
   async function load(file?: File) {
     if (!file || !editor || working) return;
     if (
@@ -297,11 +393,15 @@ export default function WordEditor({
     editor.setEditable(false);
     setFeedback("");
     try {
-      const mammoth = await import("mammoth");
-      const converted = await mammoth.convertToHtml({
-        arrayBuffer: await file.arrayBuffer(),
-      });
-      editor.commands.setContent(safeDocumentHtml(converted.value));
+      const buffer = await file.arrayBuffer();
+      const imported = await importDocxFormatting(buffer);
+      if (imported.format) setFormat(imported.format);
+      if (imported.content) editor.commands.setContent(imported.content);
+      else {
+        const mammoth = await import("mammoth");
+        const converted = await mammoth.convertToHtml({ arrayBuffer: buffer });
+        editor.commands.setContent(safeDocumentHtml(converted.value));
+      }
       setName(safeName(file.name));
       setFeedback(
         "DOCX imported. Check formatting before exporting; complex layout may change.",
@@ -447,9 +547,11 @@ export default function WordEditor({
         return new Paragraph({
           children: runs.length ? runs : [new TextRun("")],
           heading,
-          spacing: block.attrs?.spaceBefore
-            ? { before: Math.round(block.attrs.spaceBefore * 20) }
-            : undefined,
+          pageBreakBefore: block.attrs?.pageBreakBefore || undefined,
+          spacing: {
+            before: Math.round((block.attrs?.spaceBefore || 0) * 20),
+            after: Math.round((block.attrs?.spaceAfter || 0) * 20),
+          },
           alignment:
             alignment[block.attrs?.textAlign as keyof typeof alignment],
           bullet: list === "bullet" ? { level: depth } : undefined,
@@ -457,7 +559,14 @@ export default function WordEditor({
             list === "number"
               ? { reference: "docufree-numbered", level: depth, restart }
               : undefined,
-          indent: quote ? { left: 480 } : undefined,
+          indent:
+            quote || block.attrs?.indentLeft
+              ? {
+                  left: quote
+                    ? 480
+                    : Math.round((block.attrs?.indentLeft || 0) * 20),
+                }
+              : undefined,
           border:
             block.type === "horizontalRule"
               ? { bottom: { style: "single", size: 6, color: "94A3B8" } }
@@ -668,7 +777,24 @@ export default function WordEditor({
     document.title = previous;
   }
   return (
-    <section className="word-workspace document-editor" style={pageStyle}>
+    <section
+      className="word-workspace document-editor"
+      style={pageStyle}
+      onKeyDownCapture={(e) => {
+        if (!(e.ctrlKey || e.metaKey) || working) return;
+        const key = e.key.toLowerCase();
+        if (key === "f" || key === "h") {
+          e.preventDefault();
+          setFindOpen(true);
+        } else if (key === "s") {
+          e.preventDefault();
+          void download();
+        } else if (key === "enter") {
+          e.preventDefault();
+          pageBreak();
+        }
+      }}
+    >
       <style>{`@media print { @page { size: ${format.width}pt ${format.height}pt; margin: ${format.marginY}pt ${format.marginX}pt; } }`}</style>
       <div className="document-titlebar">
         {!hideOpen && (
@@ -950,6 +1076,189 @@ export default function WordEditor({
           </>
         )}
       </div>
+      <div className="editor-bar print-hide">
+        <button
+          className="editor-tool"
+          aria-expanded={findOpen}
+          onClick={() => setFindOpen((v) => !v)}
+        >
+          Find &amp; replace
+        </button>
+        <button
+          className="editor-tool"
+          aria-expanded={setupOpen}
+          onClick={() => setSetupOpen((v) => !v)}
+        >
+          Page setup
+        </button>
+        <button
+          className="editor-tool"
+          onClick={pageBreak}
+          disabled={!editor}
+          title="Ctrl+Enter"
+        >
+          Page break
+        </button>
+        <RecoveryControls control={recovery} />
+      </div>
+      {findOpen && (
+        <div
+          className="editor-bar print-hide"
+          aria-label="Find and replace controls"
+        >
+          <input
+            className="form-control"
+            aria-label="Find text"
+            placeholder="Find text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMatchIndex(-1);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") findNext();
+            }}
+          />
+          <input
+            className="form-control"
+            aria-label="Replace with"
+            placeholder="Replace with"
+            value={replacement}
+            onChange={(e) => setReplacement(e.target.value)}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={matchCase}
+              onChange={(e) => {
+                setMatchCase(e.target.checked);
+                setMatchIndex(-1);
+              }}
+            />{" "}
+            Match case
+          </label>
+          <span className="text-sm" aria-live="polite">
+            {matches.length} matches
+          </span>
+          <button
+            className="editor-tool"
+            onClick={findNext}
+            disabled={!matches.length}
+          >
+            Find next
+          </button>
+          <button
+            className="editor-tool"
+            onClick={() => replace(false)}
+            disabled={!matches.length}
+          >
+            Replace
+          </button>
+          <button
+            className="editor-tool"
+            onClick={() => replace(true)}
+            disabled={!matches.length}
+          >
+            Replace all
+          </button>
+        </div>
+      )}
+      {setupOpen && (
+        <div className="editor-bar print-hide" aria-label="Page settings">
+          <label className="text-sm">
+            Paper size{" "}
+            <select
+              aria-label="Paper size"
+              className="form-control"
+              value={
+                [595.28, 612].includes(Math.min(format.width, format.height))
+                  ? Math.max(format.width, format.height) === 1008
+                    ? "legal"
+                    : Math.max(format.width, format.height) === 792
+                      ? "letter"
+                      : Math.max(format.width, format.height) === 841.89
+                        ? "a4"
+                        : "custom"
+                  : "custom"
+              }
+              onChange={(e) => {
+                const size = (
+                  {
+                    a4: [595.28, 841.89],
+                    letter: [612, 792],
+                    legal: [612, 1008],
+                  } as Record<string, number[]>
+                )[e.target.value];
+                if (size)
+                  setFormat((f) => ({
+                    ...f,
+                    width: f.width > f.height ? size[1] : size[0],
+                    height: f.width > f.height ? size[0] : size[1],
+                  }));
+              }}
+            >
+              <option value="custom">Imported/custom</option>
+              <option value="a4">A4</option>
+              <option value="letter">Letter</option>
+              <option value="legal">Legal</option>
+            </select>
+          </label>
+          <label className="text-sm">
+            Orientation{" "}
+            <select
+              aria-label="Orientation"
+              className="form-control"
+              value={format.width > format.height ? "landscape" : "portrait"}
+              onChange={(e) =>
+                setFormat((f) => ({
+                  ...f,
+                  width:
+                    e.target.value === "landscape"
+                      ? Math.max(f.width, f.height)
+                      : Math.min(f.width, f.height),
+                  height:
+                    e.target.value === "landscape"
+                      ? Math.min(f.width, f.height)
+                      : Math.max(f.width, f.height),
+                }))
+              }
+            >
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </label>
+          {(["marginX", "marginY"] as const).map((key) => (
+            <label key={key} className="text-sm">
+              {key === "marginX"
+                ? "Side margins (pt)"
+                : "Top/bottom margins (pt)"}{" "}
+              <input
+                aria-label={
+                  key === "marginX" ? "Side margins" : "Top/bottom margins"
+                }
+                type="number"
+                min={18}
+                max={144}
+                className="form-control w-24"
+                value={format[key]}
+                onChange={(e) =>
+                  setFormat((f) => ({
+                    ...f,
+                    [key]: Math.max(
+                      18,
+                      Math.min(144, Number(e.target.value) || 18),
+                    ),
+                  }))
+                }
+              />
+            </label>
+          ))}
+          <span className="text-xs">
+            Page breaks and natural pagination are applied when printing or
+            exporting.
+          </span>
+        </div>
+      )}
       <div className="word-surface document-canvas">
         <div className="document-paper-stage">
           <EditorContent editor={editor} />

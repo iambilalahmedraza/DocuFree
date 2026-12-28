@@ -13,6 +13,7 @@ const mime = {
   ".svg": "image/svg+xml",
   ".wasm": "application/wasm",
   ".txt": "text/plain",
+  ".xml":"application/xml",
 };
 createServer(async (req, res) => {
   try {

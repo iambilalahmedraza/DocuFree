@@ -6,9 +6,13 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4173",
     headless: true,
-    launchOptions: process.env.CHROMIUM_PATH
-      ? { executablePath: process.env.CHROMIUM_PATH }
-      : undefined,
+    browserName: (process.env.TEST_BROWSER || "chromium") as
+      "chromium" | "firefox" | "webkit",
+    launchOptions:
+      (!process.env.TEST_BROWSER || process.env.TEST_BROWSER === "chromium") &&
+      process.env.CHROMIUM_PATH
+        ? { executablePath: process.env.CHROMIUM_PATH }
+        : undefined,
   },
   webServer: {
     command: "node tests/e2e/static-server.mjs",

@@ -1,58 +1,51 @@
-# DocuFree — release-candidate QA
+# DocuFree — phases 2–5 release-candidate QA
 
-Date: 2026-12-28. Tested the generated Next.js static export with Chromium, Node.js and synthetic fixtures. No private user documents were uploaded to a server or used as test fixtures.
+Date: 2026-12-28. Tests use the Next.js production static export and generated, non-sensitive fixtures. No private user files are used. The current release includes 24 tools.
 
-## Release checks
+## Release gates
 
 | Check | Result |
 | --- | --- |
-| Clean lockfile installation (`npm ci --ignore-scripts`, isolated Linux directory) | Pass |
+| Clean lockfile installation (`npm ci --ignore-scripts`, isolated Linux directory) | Pass: 719 packages |
 | TypeScript (`npx tsc --noEmit`) | Pass |
-| ESLint (`npm run lint`) | Pass, zero warnings/errors |
-| Vitest | 20 passed |
-| Playwright against static export | 25 passed |
-| Production static build | Pass |
-| npm audit (all dependencies, at time of test) | 0 reported vulnerabilities |
-| Desktop/mobile route smoke checks, including homepage, About and Privacy | Pass |
-| 390px mobile viewport horizontal-overflow check | Pass |
-| Light theme persistence and new brand/favicon delivery | Pass |
+| ESLint (`npm run lint`) | Pass, zero reported errors/warnings |
+| Vitest | 25 passed |
+| Production static build with a configured example origin | Pass: 24 tool routes, sitemap and robots |
+| npm audit --audit-level=high | 0 reported vulnerabilities at test time |
+| Chromium browser suite | 37 passed in the full final-build suite |
+| Firefox browser suite | 36 passed in the full final-build suite; 1 expected skip for Chromium-only PDF printing |
+| WebKit browser suite | Environment blocked: browser installed, but host lacks libgtk-4-1 and libgraphene-1.0-0 |
+| Physical devices / VoiceOver / NVDA | Not tested; mobile viewport automated coverage is not a physical-device certification |
 
-## Functional tool coverage
+## Functional coverage
 
-| Tool | Verification |
-| --- | --- |
-| Edit PDF | Direct insertion between existing words; undo/redo; independent original-page mode; reopen printed PDF and confirm changed selectable text |
-| Merge PDF | Merge two sources, reorder, check exported page widths/order |
-| Split PDF | Select and extract one page; verify page count and rotation |
-| Compress PDF | Raster output reopens with correct page count and displayed dimensions |
-| Rotate PDF | Preserve pre-existing rotation and add the requested rotation |
-| Organize PDF | Remove all, recover with undo, duplicate and export |
-| Sign PDF | Draw signature, place on original page, export readable PDF |
-| PDF to PNG | ZIP filenames, PNG signatures and dimensions |
-| Images to PDF | Reorder inputs, verify aspect ratio and order |
-| PDF to Word | Edit reconstructed selectable text, inspect DOCX XML |
-| Word to PDF | Import a 110-paragraph DOCX, print multiple pages, reimport and check first/last text |
-| Extract PDF text | Extract, correct and verify downloaded TXT |
-| Word editor | Import, type, format, edit tables, inspect exported DOCX XML |
-| Spreadsheet editor | Formulas, multiple worksheets, XLSX round trip, long identifiers, CSV export, malformed-input recovery |
-| Compress image | JPEG signature, output decoding, dimensions and preview |
-| Image OCR | Recognize real text, block external requests, correct and export TXT |
+- Direct insertion in PDF text, original-page overlays, signatures, page order/rotation/extraction, raster compression, PDF PNG conversion, image-to-PDF and PDF-to-text.
+- PDF AES-256 encryption: verify the encryption dictionary and AESV3 marker, ensure plaintext sample is not visible, reject a wrong password, require authorization confirmation, then decrypt and parse the resulting PDF.
+- Watermark: preserve original selectable text and page dimensions. AcroForm filling: export, independently parse filled text and checkbox values.
+- Scanned PDF OCR and image OCR: recognized generated real text and blocked third-party network requests.
+- Crop and resize: reject invalid bounds, verify exact exported PNG dimensions. Bulk conversion: inspect ZIP results and explicit failure report for corrupt inputs.
+- DOCX: common explicit run styles, page setup and landscape, find/replace and explicit page breaks; reopen generated files/XML and exercise browser print pagination.
+- XLSX: formulas, multiple sheets, formatting and native style export/import, numeric values and undo; CSV injection protection, preservation of identifiers, malformed CSV recovery. 
+- Local recovery: opt-in, reload, recover saved document, erase the draft, verify deleted draft is no longer recoverable.
+- CV builder: live preview, transparent keyword matching, native DOCX and selectable-text PDF.
+- Mobile 390px viewport and theme persistence, all 24 tool routes, navigation keyboard skip link, sitemap, robots, document HTML paste sanitization.
 
-## Defects addressed
+## Defects fixed during QA
 
-- **Data integrity:** Undo remained inaccessible after deleting every PDF page; it is now available in the empty state. Long spreadsheet identifiers are exported as text instead of rounded numbers. CSV quoting and BOM handling improved. Unsupported or external formula syntax exports as inert text; CSV formula-like values are escaped. Invalid worksheet names, illegal XML characters and unsupported shared/array formulas fail explicitly.
-- **Performance:** Bounded formula recalculation work, memoized dependencies, PDF raster dimensions and selected input size/page limits. OCR scales source images and releases initialized workers on success/failure.
-- **Privacy/security:** OCR previously fetched worker/runtime/model from an external CDN. Pinned assets are now prepared locally during dev/build and served from the same origin; no document upload. A bounded OCR timeout avoids an infinite processing state. Untrusted pasted/imported HTML is parsed in an inert template and sanitized. Regression test verifies remote images and executable elements are removed.
-- **Usability:** Fixed hidden file controls escaping mobile horizontal scroll regions. Added keyboard Tab exit from the spreadsheet grid, prevented conflicting sheet edits during I/O, improved file validation and disabled invalid PDF export. Explicitly label original-page overlay clipping and reconstruction limitations.
-- **Brand:** Original mint document/check mark is consistent in navigation and the browser favicon.
+- Duplicate level-one headings on the resume route caused ambiguous navigation and test failures; the resume preview now has a lower-level heading.
+- Clarified form control labels and scoped error tests to actual application alerts.
+- Adjusted clipboard simulation to exercise the same editor paste pipeline in Firefox and Chromium.
+- Mobile editor navigation was hidden by an editor-specific CSS rule. Fixed both the drawer visibility and trigger, and verified the targeted mobile-navigation test in both Chromium and Firefox after rebuilding.
+- Office imports now check ZIP directory metadata and reject unsupported/oversized declared expansion before processing.
 
-## Remaining release risks (not passed by assumption)
+## Constraints and outstanding pre-release validation
 
-- The PDF text editor reconstructs an editable copy. Complex PDF columns, images, colors, exact line breaks, rotations and page layout are not guaranteed. Fixed-layout annotations are not true redaction.
-- Advanced Word/XLSX round-trip fidelity remains out of scope: Office formatting/styles, macros, complex formula types and document-level PDF features can change. The test suite validates generated file structure and browser reimports, not all versions of desktop Office.
-- Image OCR is English-only, and recognition quality varies. Opening the site still needs the static host; this is not a fully offline installable app.
-- No autosave/recovery or collaboration. Unsaved changes can be lost on tab closure or navigation. Save a copy before leaving.
-- Safari/Firefox, real Windows/macOS/iOS/Android hardware, accessibility with screen readers, very large or adversarial files, concurrent memory pressure and an independent penetration test have not been fully exercised. A known-vulnerability npm audit is not a security certification.
+- The text PDF editor reconstructs a flowing document. Perfect original layout, complex columns, images and typography cannot be guaranteed. Original-page overlays do not securely redact underlying content.
+- Complex DOCX/XLSX formatting, macros, chart/pivot objects and all nonstandard Office features are not guaranteed. Office compatibility is tested by parsing outputs and browser reimports, not every version of installed desktop Office.
+- OCR supports English and exports editable text; not a searchable-PDF text layer. 
+- Browser recovery is opt-in and unencrypted; best-effort on abrupt shutdown. Local storage and files may be lost by clearing site data. Passwords are not stored. No cloud sync or collaboration.
+- Browser printing is automated only on Chromium because Playwright's PDF API is Chromium-only. WebKit and physical-device validation, independent accessibility/security review, large adversarial-file stress tests and production hosting validation remain outstanding.
+- Zero reported dependency advisories and browser tests are not a security certification.
 
 ## Reproduce
 
@@ -61,10 +54,12 @@ npm ci
 npx tsc --noEmit
 npm run lint
 npm test
-npm run build
-npx playwright install chromium
-npm run test:e2e
 npm audit
+NEXT_PUBLIC_SITE_URL=https://docufree.example npm run build
+npx playwright install --with-deps chromium firefox webkit
+TEST_BROWSER=chromium npm run test:e2e
+TEST_BROWSER=firefox npm run test:e2e
+TEST_BROWSER=webkit npm run test:e2e
 ```
 
-The prebuild/predev script copies the OCR assets into ignored `public/ocr/`; only source files, manifests, brand assets and tests are committed. Static hosting still requires serving these generated assets with the site.
+The static site is served from `out/`. The example origin is only for tests; set the actual deployment's HTTPS origin using `NEXT_PUBLIC_SITE_URL`. GitHub Actions defines a checks job and a three-browser test matrix. Runtime OCR and QPDF assets are generated by prebuild/predev from pinned dependencies.

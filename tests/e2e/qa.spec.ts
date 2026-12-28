@@ -231,6 +231,10 @@ test("Word to PDF prints multi-page text without losing the final paragraph", as
   await expect(page.locator(".word-paper")).toContainText(
     "Quality check line 110",
   );
+  test.skip(
+    test.info().project.use.browserName !== "chromium",
+    "Playwright PDF printing is Chromium-only",
+  );
   const printed = await page.pdf({ preferCSSPageSize: true });
   expect((await PDFDocument.load(printed)).getPageCount()).toBeGreaterThan(1);
   await page.goto("/edit-pdf/");
@@ -350,6 +354,14 @@ test("theme persists, new brand assets load, mobile routes stay inside viewport"
     "edit-excel",
     "compress-image",
     "image-to-text",
+    "protect-pdf",
+    "unlock-pdf",
+    "watermark-pdf",
+    "fill-pdf",
+    "ocr-pdf",
+    "resize-image",
+    "bulk-convert",
+    "resume-builder",
     "about",
     "privacy",
   ];
@@ -397,13 +409,16 @@ test("pasted HTML cannot fetch remote images or add executable elements", async 
       '<p>Safe text <strong>bold</strong></p><img src="https://example.invalid/private.png" onerror="alert(1)"><iframe src="https://example.invalid/"></iframe><script>alert(2)</script>',
     );
     data.setData("text/plain", "Safe text bold");
-    el.dispatchEvent(
-      new ClipboardEvent("paste", {
-        clipboardData: data,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    // Browser automation cannot write a trusted OS clipboard in all engines.
+    // Supply a synthetic event exposing the same read-only ClipboardEvent data.
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (format: string) => data.getData(format),
+        types: ["text/html", "text/plain"],
+      },
+    });
+    el.dispatchEvent(event);
   });
   await expect(paper).toContainText("Safe text");
   await expect(paper.locator("img,iframe,script")).toHaveCount(0);
@@ -420,13 +435,11 @@ test("malformed CSV fails without wiping the current worksheet", async ({
     .fill("Preserve this value");
   await page.getByRole("textbox", { name: "Cell B1", exact: true }).click();
   page.once("dialog", (dialog) => dialog.accept());
-  await page
-    .getByLabel("Open CSV/XLSX")
-    .setInputFiles({
-      name: "bad.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from('"unterminated'),
-    });
+  await page.getByLabel("Open CSV/XLSX").setInputFiles({
+    name: "bad.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from('"unterminated'),
+  });
   await expect(
     page.getByRole("status").filter({ hasText: "unclosed quoted" }),
   ).toBeVisible();

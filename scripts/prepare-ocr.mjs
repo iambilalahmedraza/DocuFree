@@ -30,3 +30,15 @@ const files = [
 ];
 for (const [source, destination] of files)
   await copyFile(join(root, "node_modules", source), join(target, destination));
+
+const engine = join(root, "public", "pdf-engine");
+await mkdir(engine, { recursive: true });
+for (const file of ["qpdf.js", "qpdf.wasm", "LICENSE"])
+  await copyFile(
+    join(root, "node_modules", "@jspawn/qpdf-wasm", file),
+    join(engine, file),
+  );
+await copyFile(
+  join(root, "scripts", "pdf-crypto-worker.js"),
+  join(engine, "worker.js"),
+);

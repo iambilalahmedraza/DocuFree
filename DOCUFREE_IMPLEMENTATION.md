@@ -1,20 +1,23 @@
-# DocuFree editor architecture
+# DocuFree implementation
 
-The browser workspace has 16 static tool routes sharing the existing dark/light/system theme. Editor components use client-side state and browser APIs; the App Router generates their static HTML at build time. No server endpoint, account, paid document engine or cloud storage has been added.
+## Architecture
 
-- `PdfDocumentWorkspace` defaults to an editable copy reconstructed by `pdf-document.ts` from PDF.js text runs. It estimates paragraphs, font sizes, basic styles and margins, and passes Tiptap JSON to `WordEditor`. Users can insert/delete text with normal cursors, formatting and undo, then print/save selectable PDF text or export DOCX. The result is not an in-place PDF content-stream edit: source images, complex layout and exact pagination are not retained. Scanned pages without text are omitted; image-only documents fall back to original-page tools. The two modes keep separate edits.
-- `PdfInlineEditor`: one PDF.js loading task per open document, active-page render, text-region geometry, normalized object positions, text entry, highlights, whiteout, signatures and edit history. `pdf-overlays.ts` composites edited layers and maps them back to the crop box and quarter-turn rotation of each original PDF page. Original document bytes are loaded into pdf-lib for export. Visual replacement is not original glyph removal or redaction and is not suitable for concealment of sensitive information. Overlay text is rasterized, not selectable. Only horizontal left-to-right extracted text regions are offered for replacement.
-- `PdfPageOrganizer`: PDF.js thumbnails and pdf-lib copied pages, visual reordering, selection, duplication, per-page rotation and removal. Maximum 300 open pages; annotations, bookmarks, forms and other document-level properties can differ after page copying.
-- `WordEditor`: Tiptap editable page with formatting and tables, local images, DOCX/TXT export, print-to-PDF. Mammoth import intentionally sanitizes HTML and does not preserve all details of the original DOCX. New output is rebuilt via docx. Advanced page layout, comments, tracked changes and exact pagination are not supported.
-- `SheetEditor`: XLSX/CSV parsing, multiple tabs with basic bounded formula evaluation (no JS eval), formula bar, clipboard paste, history, and native number/formula XLSX output. First-party Excel compatibility is limited; formatting, macros, charts, shared formulas, cross-sheet calculation, complex formulas and original style cannot be guaranteed. The 20-sheet/500-row/50-column caps prevent silent truncation of oversized imports. CSV exports the active sheet.
-- `ConversionWorkbench`: editable extracted/OCR text, file sorting, original previews and generated result downloads. PDF compression is explicitly lossy; compressed file size may be greater. OCR worker downloads pinned same-origin engine/language assets as needed; no third-party runtime dependency.
+Next.js App Router static export, browser-only React editing components, TypeScript libraries, no application server. The tool catalog generates the routes. Heavy tools and file engines are loaded when required; npm predev/prebuild copies the pinned local OCR runtime and language model plus QPDF's local WebAssembly runtime. The static export requires hosting these assets under their same-origin paths. Themes and explicit local recovery use local browser storage.
 
-## Production limitations
+## Implemented release scope
 
-A Google Docs-equivalent engine requires much more work: complete Office round-trip layout, true PDF content-stream editing, advanced spreadsheet recalculation and formatting, local recovery/autosave and accessibility across all editor operations. The current release emphasizes useful local operations and transparent limitations rather than claiming parity. Neither a paid API nor a server is needed for these features. Static hosting is subject to provider policies and traffic limits.
+| Phase | Implementation |
+|---|---|
+| Professional editing | Flowing PDF text reconstruction with source page breaks, approximate alignment and indents; fixed original-page editing and annotation; DOCX common run and paragraph formatting with semantic fallback; native XLSX cell styles; find/replace; A4/Letter/Legal/orientation/margins and explicit breaks; opt-in IndexedDB recovery; keyboard shortcuts. |
+| Additional tools | QPDF AES-256 encryption/decryption for known authorized passwords; watermark original PDF pages; supported AcroForm fields; English scanned PDF OCR; exact-pixel image crop and resize; sequential batch conversion ZIP with partial-failure reports. |
+| CV builder | Classic and modern single-column templates; live form-backed preview; readiness rules; keyword match and misses; native DOCX and browser PDF output. No paid API. |
+| Production readiness | Static metadata and configurable sitemap/robots; error fallback and privacy-safe external feedback link; keyboard focus/skip navigation; bounded file sizes and ZIP expansion metadata; isolated password worker; dependency checks; browser regression suite and CI definition. |
 
-Before public deployment, test complex and malformed documents, large files, mobile/touch, keyboard-only use, browser memory and third-party dependency behavior.
+## Fidelity and safety boundaries
 
-## Verification
-
-See the README for commands. Unit tests cover editable PDF paragraph reconstruction, page ranges, CSV parsing, formula arithmetic/circular references, multi-sheet export and PDF overlay rotation; Playwright exercises the generated static site and verifies file output.
+- Text-based PDF reconstruction is approximate; images, complex columns, font substitutions, some layout and document-level properties may change. The original-page mode is distinct, keeps original content, and uses visual overlays — it is not secure redaction.
+- DOCX basic paragraphs/runs/tables preserve supported text styles and page settings. Lists/images use the Mammoth fallback; unsupported Office features, section breaks, headers/footers, and complex embedded objects are not reproduced precisely. The on-screen canvas flows continuously; print uses browser pagination and manual page breaks. 
+- XLSX supports 20 worksheets, 500 rows and 50 columns each. Common style information is imported/exported, but themes, dates/custom currency formats, advanced formula types, charts and pivot tables cannot be faithfully round-tripped. Unsafe external/unsupported formulas are exported as text. CSV has no styling; risky formula-like text is escaped.
+- AcroForm text, checkboxes and supported single selection fields can be filled; read-only, multi-select, signatures and XFA are not editable. OCR produces text files, not a searchable PDF layer. Watermarking is text-based; unsupported glyphs may fail rather than silently change text.
+- Local recovery is opt-in and unencrypted, best-effort during browser crash/closure. It periodically checkpoints during editing. Users should export a copy and clear drafts on shared devices. Source PDFs must be reopened to resume their text/layout mode; the signature editor keeps the source and overlays in its opt-in draft. No password recovery.
+- Automated regression and dependency checks are not independent security certification or a promise of compatibility with every file or device. Review outcomes in QA_REPORT.md.

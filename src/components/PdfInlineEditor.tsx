@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useRecovery } from "@/hooks/useRecovery";
+import RecoveryControls from "./RecoveryControls";
+import { useEffect, useRef, useState, useMemo, type PointerEvent } from "react";
 import {
   Download,
   FileUp,
@@ -74,6 +76,34 @@ export default function PdfInlineEditor({
   const task = useRef<Awaited<ReturnType<typeof openPdf>> | null>(null);
   const active = marks.find((m) => m.id === selected);
   const [revision, setRevision] = useState(0);
+  const snapshot = useMemo(
+    () => (file ? { file, marks } : undefined),
+    [file, marks],
+  );
+  const recovery = useRecovery(
+    hideOpen
+      ? "pdf-layout:" +
+          initialFile?.name +
+          ":" +
+          initialFile?.size +
+          ":" +
+          initialFile?.lastModified
+      : "pdf-sign",
+    snapshot,
+    (restored) => {
+      setFile(restored.file);
+      setMarks(restored.marks);
+      setPage(1);
+      setCount(0);
+      setView(undefined);
+      setPast([]);
+      setFuture([]);
+      setSelected("");
+      setEditing("");
+      setLoading(true);
+      setRevision(0);
+    },
+  );
 
   useEffect(() => {
     if (!file) return;
@@ -404,6 +434,9 @@ export default function PdfInlineEditor({
           <Download size={16} />
           {busy ? "Exporting…" : "Download PDF"}
         </button>
+      </div>
+      <div className="editor-bar">
+        <RecoveryControls control={recovery} />
       </div>
       {!file ? (
         <div

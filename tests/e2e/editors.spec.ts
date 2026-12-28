@@ -234,7 +234,7 @@ test("spreadsheet exports and reimports multiple sheets", async ({ page }) => {
   ).toHaveValue("Second sheet data");
 });
 
-test("all sixteen tool routes load from the static export", async ({
+test("all twenty-four tool routes load from the static export", async ({
   page,
 }) => {
   const routes = [
@@ -254,6 +254,14 @@ test("all sixteen tool routes load from the static export", async ({
     "edit-excel",
     "compress-image",
     "image-to-text",
+    "protect-pdf",
+    "unlock-pdf",
+    "watermark-pdf",
+    "fill-pdf",
+    "ocr-pdf",
+    "resize-image",
+    "bulk-convert",
+    "resume-builder",
   ];
   for (const route of routes) {
     const response = await page.goto(`/${route}/`);
@@ -314,6 +322,7 @@ test("PDF default editor inserts into existing text and exports the changed docu
     .click();
   await expect(paragraph).toContainText("We freely build document tools");
   // The PDF download is via browser printing: verify printable output retains real text.
+  if (test.info().project.use.browserName !== "chromium") return;
   const printed = await page.pdf({ preferCSSPageSize: true });
   const parsed = await PDFDocument.load(printed);
   expect(parsed.getPageCount()).toBe(1);

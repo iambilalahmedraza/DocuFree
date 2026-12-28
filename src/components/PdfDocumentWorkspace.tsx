@@ -183,6 +183,7 @@ export default function PdfDocumentWorkspace({
               <WordEditor
                 initialDocument={{
                   name: safeName(file.name),
+                  recoveryKey: `${file.name}:${file.size}:${file.lastModified}`,
                   content: document.content,
                   format: document.format,
                 }}

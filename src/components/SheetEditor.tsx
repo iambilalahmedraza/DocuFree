@@ -11,6 +11,13 @@ import {
   type WorkbookSheet,
 } from "@/lib/spreadsheet";
 import { calculateSheet, columnLabel } from "@/lib/sheet-formulas";
+import {
+  formatCell,
+  normalizedStyle,
+  type CellStyle,
+} from "@/lib/sheet-styles";
+import { useRecovery } from "@/hooks/useRecovery";
+import RecoveryControls from "./RecoveryControls";
 import { saveBlob, safeName } from "@/lib/download";
 
 const blank = (rows = 20, cols = 10): Matrix =>
@@ -21,14 +28,12 @@ export default function SheetEditor() {
   ]);
   const [activeSheet, setActiveSheet] = useState(0);
   const rows = sheets[activeSheet].rows;
-  const setRows = (next: Matrix) =>
+  const setSheet = (next: WorkbookSheet) =>
     setSheets((old) =>
-      old.map((sheet, i) =>
-        i === activeSheet ? { ...sheet, rows: next } : sheet,
-      ),
+      old.map((sheet, i) => (i === activeSheet ? next : sheet)),
     );
-  const [past, setPast] = useState<Matrix[]>([]);
-  const [future, setFuture] = useState<Matrix[]>([]);
+  const [past, setPast] = useState<WorkbookSheet[]>([]);
+  const [future, setFuture] = useState<WorkbookSheet[]>([]);
   const [name, setName] = useState("spreadsheet");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -42,10 +47,47 @@ export default function SheetEditor() {
   const columns = Math.max(10, ...rows.map((row) => row.length));
   const display = useMemo(() => calculateSheet(rows), [rows]);
   const current = rows[selected.r]?.[selected.c] || "";
-  function commit(next: Matrix) {
-    setPast((p) => [...p.slice(-39), rows]);
+  const active = sheets[activeSheet];
+  const currentRef = columnLabel(selected.c) + (selected.r + 1);
+  const currentStyle = active.styles?.[currentRef] || {};
+  const snapshot = useMemo(() => ({ sheets, name }), [sheets, name]);
+  const recovery = useRecovery("spreadsheet", snapshot, (value) => {
+    setSheets(value.sheets);
+    setName(value.name);
+    setActiveSheet(0);
+    setPast([]);
     setFuture([]);
-    setRows(next);
+    setSelected({ r: 0, c: 0 });
+    setEdit(null);
+  });
+  const [findOpen, setFindOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [replacement, setReplacement] = useState("");
+  function commit(next: Matrix, styles = active.styles) {
+    setPast((p) => [...p.slice(-39), active]);
+    setFuture([]);
+    setSheet({ ...active, rows: next, styles });
+  }
+  function applyStyle(style: CellStyle) {
+    const next = rows.map((r) => [...r]);
+    next[selected.r][selected.c] ??= "";
+    const styles = { ...active.styles, [currentRef]: normalizedStyle(style) };
+    commit(next, styles);
+  }
+  function replaceValues() {
+    if (!query) return;
+    let count = 0;
+    const next = rows.map((row) =>
+      row.map((v) => {
+        if (!v || v.startsWith("=") || !v.includes(query)) return v;
+        count += v.split(query).length - 1;
+        return v.split(query).join(replacement);
+      }),
+    );
+    if (count) commit(next);
+    setStatus(
+      `Replaced ${count} occurrences in cell values (formulas excluded).`,
+    );
   }
   function write(r: number, c: number, value: string) {
     if ((rows[r]?.[c] || "") === value) return;
@@ -91,7 +133,7 @@ export default function SheetEditor() {
       setEdit(null);
       setName(safeName(file.name));
       setStatus(
-        "Workbook imported. Values and ordinary formulas are editable; formatting and special objects are not retained.",
+        "Workbook imported. Common cell formatting and formulas are retained; complex workbook objects may change.",
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Import failed.");
@@ -192,7 +234,20 @@ export default function SheetEditor() {
     setEdit(null);
   }
   return (
-    <section className="workspace-panel overflow-hidden">
+    <section
+      className="workspace-panel overflow-hidden"
+      onKeyDownCapture={(e) => {
+        if (!(e.ctrlKey || e.metaKey) || busy) return;
+        if (e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          void exportFile();
+        }
+        if (["f", "h"].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          setFindOpen(true);
+        }
+      }}
+    >
       <div className="editor-bar">
         <label className="button-secondary cursor-pointer">
           <FileUp size={16} /> Open CSV/XLSX
@@ -237,8 +292,8 @@ export default function SheetEditor() {
           aria-label="Undo"
           disabled={busy || !past.length}
           onClick={() => {
-            setFuture((f) => [rows, ...f]);
-            setRows(past[past.length - 1]);
+            setFuture((f) => [active, ...f]);
+            setSheet(past[past.length - 1]);
             setPast((p) => p.slice(0, -1));
             setEdit(null);
           }}
@@ -250,8 +305,8 @@ export default function SheetEditor() {
           aria-label="Redo"
           disabled={busy || !future.length}
           onClick={() => {
-            setPast((p) => [...p, rows]);
-            setRows(future[0]);
+            setPast((p) => [...p, active]);
+            setSheet(future[0]);
             setFuture((f) => f.slice(1));
             setEdit(null);
           }}
@@ -290,6 +345,124 @@ export default function SheetEditor() {
           Clear cell
         </button>
       </div>
+      <div className="editor-bar">
+        <button
+          className="editor-tool font-bold"
+          aria-label="Bold cell"
+          aria-pressed={!!currentStyle.bold}
+          disabled={busy}
+          onClick={() =>
+            applyStyle({ ...currentStyle, bold: !currentStyle.bold })
+          }
+        >
+          B
+        </button>
+        <button
+          className="editor-tool italic"
+          aria-label="Italic cell"
+          aria-pressed={!!currentStyle.italic}
+          disabled={busy}
+          onClick={() =>
+            applyStyle({ ...currentStyle, italic: !currentStyle.italic })
+          }
+        >
+          I
+        </button>
+        <label className="editor-tool">
+          Text{" "}
+          <input
+            type="color"
+            aria-label="Cell text color"
+            value={currentStyle.color || "#111827"}
+            onChange={(e) =>
+              applyStyle({ ...currentStyle, color: e.target.value })
+            }
+          />
+        </label>
+        <label className="editor-tool">
+          Fill{" "}
+          <input
+            type="color"
+            aria-label="Cell fill color"
+            value={currentStyle.fill || "#ffffff"}
+            onChange={(e) =>
+              applyStyle({ ...currentStyle, fill: e.target.value })
+            }
+          />
+        </label>
+        <select
+          className="form-control"
+          aria-label="Cell alignment"
+          value={currentStyle.align || ""}
+          onChange={(e) =>
+            applyStyle({
+              ...currentStyle,
+              align: (e.target.value || undefined) as CellStyle["align"],
+            })
+          }
+        >
+          <option value="">Default alignment</option>
+          <option value="left">Left</option>
+          <option value="center">Center</option>
+          <option value="right">Right</option>
+        </select>
+        <select
+          className="form-control"
+          aria-label="Number format"
+          value={currentStyle.numberFormat || "general"}
+          onChange={(e) =>
+            applyStyle({
+              ...currentStyle,
+              numberFormat: e.target.value as CellStyle["numberFormat"],
+            })
+          }
+        >
+          <option value="general">General</option>
+          <option value="number">Number</option>
+          <option value="percent">Percent</option>
+          <option value="currency">USD currency</option>
+        </select>
+        <button
+          className="editor-tool"
+          disabled={busy}
+          onClick={() => applyStyle({})}
+        >
+          Clear formatting
+        </button>
+        <button
+          className="editor-tool"
+          aria-expanded={findOpen}
+          onClick={() => setFindOpen((v) => !v)}
+        >
+          Find &amp; replace
+        </button>
+        <RecoveryControls control={recovery} />
+      </div>
+      {findOpen && (
+        <div className="editor-bar">
+          <input
+            className="form-control"
+            placeholder="Find in cells"
+            aria-label="Find in cells"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <input
+            className="form-control"
+            placeholder="Replace with"
+            aria-label="Replace with"
+            value={replacement}
+            onChange={(e) => setReplacement(e.target.value)}
+          />
+          <button
+            className="editor-tool"
+            onClick={replaceValues}
+            disabled={!query}
+          >
+            Replace all values
+          </button>
+        </div>
+      )}
       <div className="editor-bar">
         <span className="min-w-12 rounded border border-white/10 px-3 py-2 text-center text-xs font-semibold">
           {columnLabel(selected.c)}
@@ -330,14 +503,28 @@ export default function SheetEditor() {
                 <th className="sheet-head sticky left-0">{r + 1}</th>
                 {Array.from({ length: columns }, (_, c) => {
                   const editing = edit?.r === r && edit.c === c;
+                  const style = active.styles?.[columnLabel(c) + (r + 1)];
                   return (
                     <td className="sheet-cell" key={c}>
                       <input
                         data-cell={`${r}:${c}`}
+                        style={{
+                          fontWeight: style?.bold ? "bold" : undefined,
+                          fontStyle: style?.italic ? "italic" : undefined,
+                          color: style?.color,
+                          backgroundColor: style?.fill,
+                          textAlign: style?.align,
+                          outline:
+                            query && String(row[c] || "").includes(query)
+                              ? "1px solid #10b981"
+                              : undefined,
+                        }}
                         disabled={busy}
                         aria-label={`Cell ${columnLabel(c)}${r + 1}`}
                         value={
-                          editing ? edit.value : display[r]?.[c] || row[c] || ""
+                          editing
+                            ? edit.value
+                            : formatCell(display[r]?.[c] || row[c] || "", style)
                         }
                         onFocus={() => {
                           setSelected({ r, c });
