@@ -48,6 +48,17 @@ export default function PdfPageOrganizer({
       setStatus("Select PDF files.");
       return;
     }
+    if (
+      pdfs.some((file) => !file.size || file.size > 100 * 1024 * 1024) ||
+      [...sources.map((source) => source.file), ...pdfs].reduce(
+        (size, file) => size + file.size,
+        0,
+      ) >
+        200 * 1024 * 1024
+    ) {
+      setStatus("Use non-empty PDFs up to 100 MB each and 200 MB combined.");
+      return;
+    }
     setBusy(true);
     setStatus("Opening pages…");
     const newSources: Source[] = [],
@@ -204,6 +215,19 @@ export default function PdfPageOrganizer({
         >
           <FileUp size={36} />
           <p className="mt-3">Drop PDFs here to see and organize their pages</p>
+          {past.length > 0 && (
+            <button
+              className="button-secondary mt-4"
+              disabled={busy}
+              onClick={() => {
+                setCards(past[past.length - 1]);
+                setPast((p) => p.slice(0, -1));
+                setSelected([]);
+              }}
+            >
+              <Undo2 size={16} /> Undo
+            </button>
+          )}
         </div>
       ) : (
         <>

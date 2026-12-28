@@ -143,7 +143,20 @@ function ConversionWorkbench({ tool }: { tool: Tool }) {
       setError("Choose a supported file type.");
       return;
     }
+    if (
+      allowed.some((file) => file.size === 0 || file.size > 100 * 1024 * 1024)
+    ) {
+      setError("Use non-empty documents up to 100 MB per file.");
+      return;
+    }
     const next = tool.multiple ? [...files, ...allowed] : [allowed[0]];
+    if (
+      next.reduce((total, file) => total + file.size, 0) >
+      200 * 1024 * 1024
+    ) {
+      setError("Combined input size must not exceed 200 MB.");
+      return;
+    }
     if (next.length > 60) {
       setError("Up to 60 files can be opened at once.");
       return;
@@ -173,22 +186,12 @@ function ConversionWorkbench({ tool }: { tool: Tool }) {
         });
         setStatus("Preview ready. Review the result before downloading.");
       } else if (tool.id === "image-to-text") {
-        const { createWorker } = await import("tesseract.js");
-        const worker = await createWorker("eng", undefined, {
-          logger: (m) => {
-            if (m.status === "recognizing text")
-              setStatus(`Recognizing text… ${Math.round(m.progress * 100)}%`);
-          },
-        });
-        try {
-          const result = await worker.recognize(files[0]);
-          setText(result.data.text);
-          setStatus(
-            "Review and correct the recognized text before downloading.",
-          );
-        } finally {
-          await worker.terminate();
-        }
+        const { recognizeImage } = await import("@/lib/ocr");
+        const recognized = await recognizeImage(files[0], (progress) =>
+          setStatus(`Recognizing text… ${Math.round(progress * 100)}%`),
+        );
+        setText(recognized);
+        setStatus("Review and correct the recognized text before downloading.");
       } else if (textTool) {
         const pages = await pdfText(files[0]);
         setText(pages.join("\n\n"));

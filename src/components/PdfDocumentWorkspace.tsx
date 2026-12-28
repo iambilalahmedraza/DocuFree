@@ -35,6 +35,10 @@ export default function PdfDocumentWorkspace({
       setError("Choose a PDF document.");
       return;
     }
+    if (!chosen.size || chosen.size > 100 * 1024 * 1024) {
+      setError("Choose a non-empty PDF up to 100 MB.");
+      return;
+    }
     if (
       file &&
       !window.confirm(
@@ -112,6 +116,11 @@ export default function PdfDocumentWorkspace({
           </button>
         </div>
       </header>
+      {file && error && document && (
+        <p className="document-notice" role="alert">
+          {error}
+        </p>
+      )}
       {!file ? (
         <div
           className="document-empty"

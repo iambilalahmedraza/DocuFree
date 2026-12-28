@@ -4,11 +4,13 @@ import { useMemo, useRef, useState } from "react";
 import { Download, FileUp, Plus, Undo2, Redo2 } from "lucide-react";
 import {
   readWorkbook,
+  safeCsvValue,
+  safeSpreadsheetFormula,
   writeWorkbook,
   type Matrix,
   type WorkbookSheet,
 } from "@/lib/spreadsheet";
-import { calculateCell, columnLabel } from "@/lib/sheet-formulas";
+import { calculateSheet, columnLabel } from "@/lib/sheet-formulas";
 import { saveBlob, safeName } from "@/lib/download";
 
 const blank = (rows = 20, cols = 10): Matrix =>
@@ -38,10 +40,7 @@ export default function SheetEditor() {
   } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const columns = Math.max(10, ...rows.map((row) => row.length));
-  const display = useMemo(
-    () => rows.map((row, r) => row.map((_, c) => calculateCell(rows, r, c))),
-    [rows],
-  );
+  const display = useMemo(() => calculateSheet(rows), [rows]);
   const current = rows[selected.r]?.[selected.c] || "";
   function commit(next: Matrix) {
     setPast((p) => [...p.slice(-39), rows]);
@@ -69,7 +68,7 @@ export default function SheetEditor() {
       ?.focus();
   }
   async function open(file?: File) {
-    if (!file) return;
+    if (!file || busy) return;
     if (
       sheets.some((sheet) => sheet.rows.some((row) => row.some(Boolean))) &&
       !window.confirm("Replace the current spreadsheet?")
@@ -112,12 +111,13 @@ export default function SheetEditor() {
           )
         : rows;
       if (csv) {
+        const calculated = calculateSheet(data);
         const content = data
           .map((row, r) =>
             row
               .map(
                 (value, c) =>
-                  `"${(value?.startsWith("=") ? calculateCell(data, r, c) : value || "").replace(/"/g, '""')}"`,
+                  `"${safeCsvValue(value?.startsWith("=") && safeSpreadsheetFormula(value) ? calculated[r]?.[c] || "" : value || "").replace(/"/g, '""')}"`,
               )
               .join(","),
           )
@@ -135,7 +135,23 @@ export default function SheetEditor() {
           ),
           `${safeName(name)}.xlsx`,
         );
-      setStatus(`${csv ? "CSV" : "XLSX"} downloaded.`);
+      const unsupported =
+        !csv &&
+        sheets.some((sheet) =>
+          sheet.rows.some((row) =>
+            row.some(
+              (value) =>
+                value?.startsWith("=") && !safeSpreadsheetFormula(value),
+            ),
+          ),
+        );
+      setStatus(
+        csv
+          ? "CSV downloaded. Formula results exported; potentially active text escaped."
+          : unsupported
+            ? "XLSX downloaded. Unsupported formulas were exported as text for safety."
+            : "XLSX downloaded.",
+      );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Export failed.");
     } finally {
@@ -150,7 +166,7 @@ export default function SheetEditor() {
     setFuture([]);
   }
   function addSheet() {
-    if (sheets.length >= 20) return;
+    if (busy || sheets.length >= 20) return;
     let n = sheets.length + 1;
     while (sheets.some((s) => s.name === `Sheet ${n}`)) n++;
     setSheets((old) => [...old, { name: `Sheet ${n}`, rows: blank() }]);
@@ -184,6 +200,8 @@ export default function SheetEditor() {
             className="sr-only"
             type="file"
             accept=".csv,.xlsx"
+            aria-label="Open CSV/XLSX"
+            disabled={busy}
             onChange={(e) => {
               void open(e.target.files?.[0]);
               e.target.value = "";
@@ -217,7 +235,7 @@ export default function SheetEditor() {
         <button
           className="editor-tool"
           aria-label="Undo"
-          disabled={!past.length}
+          disabled={busy || !past.length}
           onClick={() => {
             setFuture((f) => [rows, ...f]);
             setRows(past[past.length - 1]);
@@ -230,7 +248,7 @@ export default function SheetEditor() {
         <button
           className="editor-tool"
           aria-label="Redo"
-          disabled={!future.length}
+          disabled={busy || !future.length}
           onClick={() => {
             setPast((p) => [...p, rows]);
             setRows(future[0]);
@@ -242,14 +260,14 @@ export default function SheetEditor() {
         </button>
         <button
           className="editor-tool"
-          disabled={rows.length >= 500}
+          disabled={busy || rows.length >= 500}
           onClick={() => commit([...rows, Array(columns).fill("")])}
         >
           <Plus size={15} /> Row
         </button>
         <button
           className="editor-tool"
-          disabled={columns >= 50}
+          disabled={busy || columns >= 50}
           onClick={() =>
             commit(
               rows.map((row) => {
@@ -266,6 +284,7 @@ export default function SheetEditor() {
         </button>
         <button
           className="editor-tool"
+          disabled={busy}
           onClick={() => write(selected.r, selected.c, "")}
         >
           Clear cell
@@ -279,6 +298,7 @@ export default function SheetEditor() {
         <span className="font-serif text-xl italic text-zinc-400">ƒx</span>
         <input
           aria-label="Formula bar"
+          disabled={busy}
           className="form-control min-w-0 flex-1"
           key={`${selected.r}:${selected.c}:${current}`}
           defaultValue={current}
@@ -314,6 +334,7 @@ export default function SheetEditor() {
                     <td className="sheet-cell" key={c}>
                       <input
                         data-cell={`${r}:${c}`}
+                        disabled={busy}
                         aria-label={`Cell ${columnLabel(c)}${r + 1}`}
                         value={
                           editing ? edit.value : display[r]?.[c] || row[c] || ""
@@ -331,8 +352,28 @@ export default function SheetEditor() {
                         onBlur={finish}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === "Tab") {
+                            // Allow the normal Tab exit at the grid boundary.
+                            if (
+                              e.key === "Tab" &&
+                              ((r === 0 && c === 0 && e.shiftKey) ||
+                                (r === rows.length - 1 &&
+                                  c === columns - 1 &&
+                                  !e.shiftKey))
+                            )
+                              return;
                             e.preventDefault();
                             finish();
+                            if (
+                              e.key === "Tab" &&
+                              ((c === 0 && e.shiftKey) ||
+                                (c === columns - 1 && !e.shiftKey))
+                            ) {
+                              focus(
+                                r + (e.shiftKey ? -1 : 1),
+                                e.shiftKey ? columns - 1 : 0,
+                              );
+                              return;
+                            }
                             focus(
                               r +
                                 (e.key === "Enter" ? (e.shiftKey ? -1 : 1) : 0),
@@ -366,6 +407,7 @@ export default function SheetEditor() {
             className="editor-tool"
             aria-selected={i === activeSheet}
             key={i}
+            disabled={busy}
             onClick={() => switchSheet(i)}
           >
             {sheet.name}
@@ -374,7 +416,7 @@ export default function SheetEditor() {
         <button
           className="editor-tool"
           aria-label="Add worksheet"
-          disabled={sheets.length >= 20}
+          disabled={busy || sheets.length >= 20}
           onClick={addSheet}
         >
           <Plus size={16} />
@@ -390,9 +432,10 @@ export default function SheetEditor() {
       )}
       <p className="px-4 py-3 text-xs text-zinc-400">
         Supports basic arithmetic, cell references and SUM, AVERAGE, MIN, MAX,
-        COUNT. Advanced formulas may show #UNSUPPORTED! and are exported for
-        Excel to recalculate. Up to 20 sheets; CSV exports the active sheet.
-        Cross-sheet calculation, styles, charts and macros are not supported.
+        COUNT. Unsupported formula syntax is exported as text for safety. CSV
+        exports calculated values and escapes formula-like text. Up to 20
+        sheets; CSV exports the active sheet. Cross-sheet calculation, styles,
+        charts and macros are not supported.
       </p>
     </section>
   );

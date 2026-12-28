@@ -7,7 +7,7 @@ The browser workspace has 16 static tool routes sharing the existing dark/light/
 - `PdfPageOrganizer`: PDF.js thumbnails and pdf-lib copied pages, visual reordering, selection, duplication, per-page rotation and removal. Maximum 300 open pages; annotations, bookmarks, forms and other document-level properties can differ after page copying.
 - `WordEditor`: Tiptap editable page with formatting and tables, local images, DOCX/TXT export, print-to-PDF. Mammoth import intentionally sanitizes HTML and does not preserve all details of the original DOCX. New output is rebuilt via docx. Advanced page layout, comments, tracked changes and exact pagination are not supported.
 - `SheetEditor`: XLSX/CSV parsing, multiple tabs with basic bounded formula evaluation (no JS eval), formula bar, clipboard paste, history, and native number/formula XLSX output. First-party Excel compatibility is limited; formatting, macros, charts, shared formulas, cross-sheet calculation, complex formulas and original style cannot be guaranteed. The 20-sheet/500-row/50-column caps prevent silent truncation of oversized imports. CSV exports the active sheet.
-- `ConversionWorkbench`: editable extracted/OCR text, file sorting, original previews and generated result downloads. PDF compression is explicitly lossy; compressed file size may be greater. OCR worker downloads engine/language assets as needed.
+- `ConversionWorkbench`: editable extracted/OCR text, file sorting, original previews and generated result downloads. PDF compression is explicitly lossy; compressed file size may be greater. OCR worker downloads pinned same-origin engine/language assets as needed; no third-party runtime dependency.
 
 ## Production limitations
 

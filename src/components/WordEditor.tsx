@@ -67,7 +67,9 @@ type RichNode = {
 };
 
 function safeDocumentHtml(html: string) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const doc = template.content;
   // Mammoth output is not sanitized. Do not load remote images or hyperlinks.
   const allowed = new Set([
     "TABLE",
@@ -103,7 +105,7 @@ function safeDocumentHtml(html: string) {
     "DIV",
     "SPAN",
   ]);
-  for (const element of Array.from(doc.body.querySelectorAll("*"))) {
+  for (const element of Array.from(doc.querySelectorAll("*"))) {
     if (
       [
         "SCRIPT",
@@ -146,7 +148,7 @@ function safeDocumentHtml(html: string) {
         element.setAttribute("rowspan", rowspan);
     }
   }
-  return doc.body.innerHTML;
+  return template.innerHTML;
 }
 
 type Block = {
@@ -280,13 +282,19 @@ export default function WordEditor({
   });
 
   async function load(file?: File) {
-    if (!file || !editor) return;
+    if (!file || !editor || working) return;
     if (
-      editor.getText().trim() &&
-      !window.confirm("Replace the current document?")
-    )
+      !file.name.toLowerCase().endsWith(".docx") ||
+      !file.size ||
+      file.size > 50 * 1024 * 1024
+    ) {
+      setFeedback("Choose a non-empty DOCX up to 50 MB.");
+      return;
+    }
+    if (!editor.isEmpty && !window.confirm("Replace the current document?"))
       return;
     setWorking(true);
+    editor.setEditable(false);
     setFeedback("");
     try {
       const mammoth = await import("mammoth");
@@ -303,6 +311,7 @@ export default function WordEditor({
         error instanceof Error ? error.message : "Could not import DOCX.",
       );
     } finally {
+      editor.setEditable(true);
       setWorking(false);
     }
   }
@@ -669,6 +678,7 @@ export default function WordEditor({
               className="sr-only"
               type="file"
               aria-label="Open DOCX"
+              disabled={working}
               accept=".docx"
               onChange={(event) => {
                 void load(event.target.files?.[0]);

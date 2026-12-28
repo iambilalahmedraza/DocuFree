@@ -6,10 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "predev": "node scripts/prepare-ocr.mjs",
+    "prebuild": "node scripts/prepare-ocr.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-table": "^3.35.3",
     "@tiptap/extension-text-align": "^3.35.3",
@@ -38,6 +43,7 @@
     "signature_pad": "^5.1.11",
     "sonner": "^2.0.8",
     "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "7.0.0",
     "tw-animate-css": "^1.5.0",
     "zustand": "^5.1.1"
   },

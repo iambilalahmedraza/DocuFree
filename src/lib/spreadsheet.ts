@@ -4,36 +4,83 @@ import { columnLabel } from "./sheet-formulas";
 export type Matrix = string[][];
 
 export function parseCSV(input: string): Matrix {
+  input = input.replace(/^\uFEFF/, "");
   const rows: Matrix = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
+  let row: string[] = [],
+    cell = "",
+    quoted = false,
+    closed = false,
+    started = false;
+  const pushCell = () => {
+    row.push(cell);
+    cell = "";
+    closed = false;
+    started = false;
+  };
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
     if (quoted) {
       if (ch === '"' && input[i + 1] === '"') {
         cell += '"';
         i++;
-      } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
+      } else if (ch === '"') {
+        quoted = false;
+        closed = true;
+      } else cell += ch;
+    } else if (ch === ",") pushCell();
+    else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && input[i + 1] === "\n") i++;
-      row.push(cell);
+      pushCell();
       rows.push(row);
       row = [];
-      cell = "";
-    } else cell += ch;
+    } else if (ch === '"' && !started && !closed) {
+      quoted = true;
+      started = true;
+    } else {
+      if (closed || ch === '"')
+        throw new Error("CSV contains an invalid quoted field.");
+      started = true;
+      cell += ch;
+    }
   }
   if (quoted) throw new Error("CSV contains an unclosed quoted field.");
-  if (row.length || cell) {
-    row.push(cell);
+  if (row.length || started || closed) {
+    pushCell();
     rows.push(row);
   }
   return rows;
+}
+
+// Keep account numbers and IDs with more than Excel's 15 significant digits as text.
+// A leading apostrophe explicitly requests text in the editor.
+export function isExcelNumber(value: string) {
+  return (
+    /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) &&
+    Number.isFinite(Number(value)) &&
+    value.replace(/[^0-9]/g, "").replace(/^0+/, "").length <= 15
+  );
+}
+export function safeSpreadsheetFormula(value: string) {
+  if (!value.startsWith("=")) return false;
+  const input = value.slice(1).toUpperCase().replace(/\s/g, "");
+  const tokens =
+    input.match(/\$?[A-Z]+\$?\d+|[A-Z]+|\d*\.\d+|\d+\.?\d*|[()+*/,:-]/g) || [];
+  // Only our local arithmetic grammar can be emitted as an active Excel formula.
+  return (
+    tokens.length > 0 &&
+    tokens.length <= 500 &&
+    tokens.join("") === input &&
+    tokens.every(
+      (t) =>
+        !/^[A-Z]+$/.test(t) ||
+        ["SUM", "AVERAGE", "MIN", "MAX", "COUNT"].includes(t),
+    )
+  );
+}
+export function safeCsvValue(value: string) {
+  // CSV consumers may interpret quoted fields as executable formulas.
+  const text = value.startsWith("'=") ? value.slice(1) : value;
+  return /^\s*[=+@-]/.test(text) && !isExcelNumber(text) ? "'" + text : text;
 }
 
 const escapeXml = (value: string) =>
@@ -60,6 +107,10 @@ const xmlParser = (text: string) => {
   return xml;
 };
 export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
+  if (!file.size || file.size > 30 * 1024 * 1024)
+    throw new Error("Choose a non-empty spreadsheet up to 30 MB.");
+  if (!/\.(xlsx|csv)$/i.test(file.name))
+    throw new Error("Choose a CSV or XLSX spreadsheet.");
   if (file.name.toLowerCase().endsWith(".csv")) {
     const rows = parseCSV(await file.text());
     if (rows.length > 500 || rows.some((row) => row.length > 50))
@@ -128,8 +179,29 @@ export async function readWorkbook(file: File): Promise<WorkbookSheet[]> {
             : type === "inlineStr"
               ? inline?.textContent || ""
               : raw;
-        const formula = cell.getElementsByTagName("f")[0]?.textContent;
-        table[rowIndex][column] = formula ? `=${formula}` : value;
+        const formulaNode = cell.getElementsByTagName("f")[0];
+        const formula = formulaNode?.textContent;
+        if (
+          type === "s" &&
+          (!/^\d+$/.test(raw) || Number(raw) >= strings.length)
+        )
+          throw new Error("Invalid shared string reference.");
+        // Shared/array formula semantics cannot be round-tripped by this editor.
+        if (
+          formulaNode &&
+          (!formula ||
+            ["shared", "array", "dataTable"].includes(
+              formulaNode.getAttribute("t") || "",
+            ))
+        )
+          throw new Error(
+            "This workbook contains shared or array formulas. Save a values-only copy before editing.",
+          );
+        table[rowIndex][column] = formula
+          ? `=${formula}`
+          : value.startsWith("=")
+            ? "'" + value
+            : value;
       }
     }
     sheets.push({
@@ -152,6 +224,15 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
     names: string[] = [];
   sheets.forEach(({ name, rows: matrix }, index) => {
     const id = index + 1;
+    if (
+      !name.trim() ||
+      name.length > 31 ||
+      /[\\/?*:\[\]]/.test(name) ||
+      sheets
+        .slice(0, index)
+        .some((sheet) => sheet.name.toLowerCase() === name.toLowerCase())
+    )
+      throw new Error("Invalid or duplicate worksheet name.");
     if (matrix.length > 500 || matrix.some((row) => row.length > 50))
       throw new Error("Sheet exceeds 500 rows and 50 columns.");
     const rows = matrix
@@ -160,14 +241,24 @@ export async function writeWorkbook(sheets: WorkbookSheet[]): Promise<Blob> {
           .map((value, c) => {
             const ref = `${columnLabel(c)}${r + 1}`;
             if (!value) return "";
-            if (value.startsWith("=") && value.length > 1)
-              return `<c r="${ref}"><f>${escapeXml(value.slice(1))}</f></c>`;
+            // Invalid XML control characters would create a corrupt workbook.
             if (
-              /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) &&
-              Number.isFinite(Number(value))
+              [...value].some(
+                (c) =>
+                  c.charCodeAt(0) < 32 &&
+                  c !== "\r" &&
+                  c !== "\n" &&
+                  c !== "\t",
+              )
             )
+              throw new Error(
+                "A cell contains unsupported control characters.",
+              );
+            if (safeSpreadsheetFormula(value))
+              return `<c r="${ref}"><f>${escapeXml(value.slice(1))}</f></c>`;
+            if (isExcelNumber(value))
               return `<c r="${ref}"><v>${value}</v></c>`;
-            return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(value))}</t></is></c>`;
+            return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value.startsWith("'=") ? value.slice(1) : value)}</t></is></c>`;
           })
           .join("");
         return `<row r="${r + 1}">${cells}</row>`;

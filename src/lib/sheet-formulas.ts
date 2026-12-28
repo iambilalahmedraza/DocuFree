@@ -26,11 +26,13 @@ export function calculateCell(
   col: number,
   stack = new Set<string>(),
   budget = { remaining: 50000 },
+  cache?: Map<string, string>,
 ): string {
-  if (--budget.remaining < 0) return "#LIMIT!";
   const raw = matrix[row]?.[col] || "";
   if (!raw.startsWith("=")) return raw;
+  if (--budget.remaining < 0) return "#LIMIT!";
   const key = `${row}:${col}`;
+  if (cache?.has(key)) return cache.get(key)!;
   if (stack.has(key) || stack.size >= 100) return "#CYCLE!";
   const next = new Set(stack).add(key);
   try {
@@ -47,7 +49,7 @@ export function calculateCell(
     };
     function numberAt(ref: string) {
       const [r, c] = address(ref);
-      const result = calculateCell(matrix, r, c, next, budget);
+      const result = calculateCell(matrix, r, c, next, budget, cache);
       if (result.startsWith("#")) throw new Error(result);
       if (!result.trim()) return null;
       const number = Number(result);
@@ -127,10 +129,21 @@ export function calculateCell(
     const n = expr();
     if (pos !== tokens.length || !Number.isFinite(n))
       throw new Error("#ERROR!");
-    return String(Number(n.toPrecision(12)));
+    const result = String(Number(n.toPrecision(12)));
+    cache?.set(key, result);
+    return result;
   } catch (error) {
     return error instanceof Error && error.message.startsWith("#")
       ? error.message
       : "#ERROR!";
   }
+}
+
+// Shared work budget and successful-result memoization keep large formula grids bounded.
+export function calculateSheet(matrix: Matrix) {
+  const cache = new Map<string, string>(),
+    budget = { remaining: 500000 };
+  return matrix.map((row, r) =>
+    row.map((_, c) => calculateCell(matrix, r, c, new Set(), budget, cache)),
+  );
 }

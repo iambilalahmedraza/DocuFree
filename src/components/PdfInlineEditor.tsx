@@ -88,6 +88,8 @@ export default function PdfInlineEditor({
         }
         task.current = local;
         const doc = await local.promise;
+        if (doc.numPages > 300)
+          throw new Error("Original page editing supports up to 300 pages.");
         if (!cancelled) {
           setCount(doc.numPages);
           setRevision((r) => r + 1);
@@ -382,6 +384,8 @@ export default function PdfInlineEditor({
               type="file"
               accept=".pdf,application/pdf"
               className="sr-only"
+              disabled={busy}
+              aria-label="Open PDF"
               onChange={(e) => {
                 open(e.target.files?.[0]);
                 e.target.value = "";
@@ -394,7 +398,7 @@ export default function PdfInlineEditor({
         </span>
         <button
           className="button-primary"
-          disabled={!file || busy || loading}
+          disabled={!file || !view || busy || loading}
           onClick={() => void download()}
         >
           <Download size={16} />
@@ -745,7 +749,9 @@ export default function PdfInlineEditor({
           <p className="px-4 py-3 text-xs text-zinc-400">
             Edits are visual overlays, not secure redactions or original text
             rewrites. Added content is rasterized; the original PDF remains
-            underneath. Signatures are visual only.
+            underneath. Long text may be clipped by its object boundary; resize
+            the object or use Edit document for flowing text. Signatures are
+            visual only.
           </p>
         </>
       )}
