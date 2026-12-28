@@ -1,7 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useState, type CSSProperties } from "react";
+import {
+  useEditor,
+  EditorContent,
+  Extension,
+  type JSONContent,
+} from "@tiptap/react";
+import type { DocumentFormat } from "@/lib/pdf-document";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { TextStyleKit } from "@tiptap/extension-text-style";
@@ -29,6 +35,9 @@ import {
   Strikethrough,
   Table2,
   ImagePlus,
+  Minus,
+  Plus,
+  FileType,
 } from "lucide-react";
 import { saveBlob, safeName } from "@/lib/download";
 
@@ -38,6 +47,7 @@ type RichNode = {
   attrs?: {
     level?: number;
     textAlign?: string;
+    spaceBefore?: number;
     src?: string;
     width?: number;
     height?: number;
@@ -183,12 +193,57 @@ function blocksFrom(
   return result;
 }
 
+// Imported PDFs retain approximate section spacing while the body can reflow naturally.
+const ParagraphSpacing = Extension.create({
+  name: "paragraphSpacing",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph", "heading"],
+        attributes: {
+          spaceBefore: {
+            default: 0,
+            renderHTML: (attributes) => {
+              const value = Number(attributes.spaceBefore);
+              return Number.isFinite(value) && value > 0
+                ? { style: `margin-top:${Math.min(36, value)}pt` }
+                : {};
+            },
+          },
+        },
+      },
+    ];
+  },
+});
+
 export default function WordEditor({
   printOnly = false,
+  hideOpen = false,
+  initialDocument,
 }: {
   printOnly?: boolean;
+  hideOpen?: boolean;
+  initialDocument?: {
+    name: string;
+    content: JSONContent;
+    format?: DocumentFormat;
+  };
 }) {
-  const [name, setName] = useState("document");
+  const [name, setName] = useState(initialDocument?.name || "document");
+  const [zoom, setZoom] = useState(100);
+  const format = initialDocument?.format || {
+    width: 595.28,
+    height: 841.89,
+    marginX: 54,
+    marginY: 54,
+  };
+  const pageStyle = {
+    "--doc-page-width": `${format.width}pt`,
+    "--doc-page-height": `${format.height}pt`,
+    "--doc-margin-x": `${format.marginX}pt`,
+    "--doc-margin-y": `${format.marginY}pt`,
+    "--doc-zoom": zoom / 100,
+  } as CSSProperties;
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState("");
   const editor = useEditor({
@@ -198,6 +253,7 @@ export default function WordEditor({
       StarterKit.configure({ link: false }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       TextStyleKit,
+      ParagraphSpacing,
       TableKit.configure({ table: { resizable: true } }),
       ImageExtension.configure({
         allowBase64: true,
@@ -210,10 +266,16 @@ export default function WordEditor({
       }),
     ],
     enableInputRules: false,
-    content: "<p></p>",
+    content: initialDocument?.content || "<p></p>",
     editorProps: {
       transformPastedHTML: safeDocumentHtml,
-      attributes: { class: "word-paper min-h-[520px] outline-none" },
+      attributes: {
+        class: "word-paper",
+        "aria-label": "Document body",
+        role: "textbox",
+        "aria-multiline": "true",
+        spellcheck: "true",
+      },
     },
   });
 
@@ -376,6 +438,9 @@ export default function WordEditor({
         return new Paragraph({
           children: runs.length ? runs : [new TextRun("")],
           heading,
+          spacing: block.attrs?.spaceBefore
+            ? { before: Math.round(block.attrs.spaceBefore * 20) }
+            : undefined,
           alignment:
             alignment[block.attrs?.textAlign as keyof typeof alignment],
           bullet: list === "bullet" ? { level: depth } : undefined,
@@ -444,7 +509,23 @@ export default function WordEditor({
           ],
         },
         sections: [
-          { children: children.length ? children : [new Paragraph("")] },
+          {
+            properties: {
+              page: {
+                size: {
+                  width: Math.round(format.width * 20),
+                  height: Math.round(format.height * 20),
+                },
+                margin: {
+                  top: Math.round(format.marginY * 20),
+                  bottom: Math.round(format.marginY * 20),
+                  left: Math.round(format.marginX * 20),
+                  right: Math.round(format.marginX * 20),
+                },
+              },
+            },
+            children: children.length ? children : [new Paragraph("")],
+          },
         ],
       });
       saveBlob(await Packer.toBlob(doc), `${safeName(name)}.docx`);
@@ -545,32 +626,74 @@ export default function WordEditor({
 
   const text = editor?.getText() || "";
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const selectedSize = editor?.getAttributes("textStyle").fontSize || "11pt";
+  const selectedFont = editor?.getAttributes("textStyle").fontFamily || "Arial";
+  const selectedHeading =
+    [1, 2, 3, 4, 5, 6].find((level) =>
+      editor?.isActive("heading", { level }),
+    ) || 0;
+  const renderCommand = ({
+    label,
+    Icon,
+    action,
+    active,
+  }: (typeof commands)[number]) => (
+    <button
+      type="button"
+      key={label}
+      onClick={action}
+      aria-label={label}
+      aria-pressed={Boolean(active)}
+      title={label}
+      className="editor-tool doc-tool"
+      onMouseDown={(event) => event.preventDefault()}
+      disabled={!editor || working}
+    >
+      <Icon size={17} />
+    </button>
+  );
+  function printDocument() {
+    const previous = document.title;
+    document.title = safeName(name);
+    window.print();
+    document.title = previous;
+  }
   return (
-    <section className="workspace-panel overflow-hidden word-workspace">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm hover:bg-white/5">
-          <FileUp size={16} /> Open DOCX
-          <input
-            className="sr-only"
-            type="file"
-            aria-label="Open DOCX"
-            accept=".docx"
-            onChange={(event) => {
-              void load(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
+    <section className="word-workspace document-editor" style={pageStyle}>
+      <style>{`@media print { @page { size: ${format.width}pt ${format.height}pt; margin: ${format.marginY}pt ${format.marginX}pt; } }`}</style>
+      <div className="document-titlebar">
+        {!hideOpen && (
+          <label className="document-open cursor-pointer">
+            <FileUp size={17} /> <span>Open DOCX</span>
+            <input
+              className="sr-only"
+              type="file"
+              aria-label="Open DOCX"
+              accept=".docx"
+              onChange={(event) => {
+                void load(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </label>
+        )}
+        <div className="document-name">
+          <FileType size={19} />
           <input
             aria-label="File name"
-            className="form-control w-40"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            placeholder="Untitled document"
           />
+          <span className="doc-local-status">
+            {working ? "Working…" : "Local document"}
+          </span>
+        </div>
+        <div className="document-export">
           <button
-            className="button-secondary"
+            className="editor-tool"
             disabled={!editor || working}
+            title="Download plain text"
             onClick={() =>
               saveBlob(
                 new Blob([text], { type: "text/plain;charset=utf-8" }),
@@ -578,17 +701,17 @@ export default function WordEditor({
               )
             }
           >
-            <FileText size={16} /> TXT
+            <FileText size={15} /> TXT
           </button>
           <button
             className={printOnly ? "button-primary" : "button-secondary"}
             disabled={!editor || working}
-            onClick={() => window.print()}
+            onClick={printDocument}
           >
             <Printer size={16} /> Save as PDF / print
           </button>
           <button
-            className="button-primary"
+            className={printOnly ? "button-secondary" : "button-primary"}
             onClick={() => void download()}
             disabled={!editor || working}
           >
@@ -597,109 +720,191 @@ export default function WordEditor({
         </div>
       </div>
       <div
-        className="flex flex-wrap gap-1 border-b border-white/10 p-3"
+        className="document-toolbar"
         role="toolbar"
         aria-label="Text formatting"
       >
-        {commands.map(({ label, Icon, action, active }) => (
+        <div className="doc-tool-group">
+          {commands
+            .filter((c) => ["Undo", "Redo"].includes(c.label))
+            .map(renderCommand)}
+        </div>
+        <div className="doc-tool-group doc-zoom-group">
           <button
-            type="button"
-            key={label}
-            onClick={action}
-            aria-label={label}
-            aria-pressed={Boolean(active)}
-            title={label}
-            className="editor-tool"
-            onMouseDown={(event) => event.preventDefault()}
+            className="editor-tool doc-tool"
+            title="Zoom out"
+            aria-label="Zoom out"
+            disabled={zoom <= 50}
+            onClick={() => setZoom((z) => Math.max(50, z - 10))}
           >
-            <Icon size={17} />
+            <Minus size={15} />
           </button>
-        ))}
-      </div>
-      <div className="editor-bar" role="toolbar" aria-label="Fonts and inserts">
-        <select
-          className="form-control"
-          aria-label="Font family"
-          value={editor?.getAttributes("textStyle").fontFamily || "Arial"}
-          onChange={(e) =>
-            editor?.chain().focus().setFontFamily(e.target.value).run()
-          }
-        >
-          {[
-            "Arial",
-            "Georgia",
-            "Times New Roman",
-            "Courier New",
-            "Verdana",
-          ].map((font) => (
-            <option key={font}>{font}</option>
-          ))}
-        </select>
-        <select
-          className="form-control"
-          aria-label="Font size"
-          value={editor?.getAttributes("textStyle").fontSize || "11pt"}
-          onChange={(e) =>
-            editor?.chain().focus().setFontSize(e.target.value).run()
-          }
-        >
-          {[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48].map(
-            (size) => (
-              <option key={size} value={`${size}pt`}>
-                {size} pt
-              </option>
-            ),
-          )}
-        </select>
-        <label className="editor-tool">
-          Text color{" "}
-          <input
-            aria-label="Text color"
-            type="color"
-            value={editor?.getAttributes("textStyle").color || "#111827"}
-            onChange={(e) =>
-              editor?.chain().focus().setColor(e.target.value).run()
-            }
-          />
-        </label>
-        <label className="editor-tool">
-          Highlight{" "}
-          <input
-            aria-label="Text highlight color"
-            type="color"
-            value={
-              editor?.getAttributes("textStyle").backgroundColor || "#fef08a"
-            }
-            onChange={(e) =>
-              editor?.chain().focus().setBackgroundColor(e.target.value).run()
-            }
-          />
-        </label>
-        <button
-          className="editor-tool"
-          onClick={() =>
-            editor
-              ?.chain()
-              .focus()
-              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-              .run()
-          }
-        >
-          <Table2 size={17} /> Table
-        </button>
-        <label className="editor-tool cursor-pointer">
-          <ImagePlus size={17} /> Image
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            aria-label="Insert image"
-            className="sr-only"
+          <select
+            className="form-control"
+            aria-label="Document zoom"
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+          >
+            {Array.from(new Set([50, 75, 100, 125, 150, 200, zoom]))
+              .sort((a, b) => a - b)
+              .map((value) => (
+                <option value={value} key={value}>
+                  {value}%
+                </option>
+              ))}
+          </select>
+          <button
+            className="editor-tool doc-tool"
+            title="Zoom in"
+            aria-label="Zoom in"
+            disabled={zoom >= 200}
+            onClick={() => setZoom((z) => Math.min(200, z + 10))}
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+        <div className="doc-tool-group">
+          <select
+            className="form-control doc-style"
+            aria-label="Paragraph style"
+            value={selectedHeading}
             onChange={(e) => {
-              void addImage(e.target.files?.[0]);
-              e.target.value = "";
+              const level = Number(e.target.value);
+              if (!level) editor?.chain().focus().setParagraph().run();
+              else
+                editor
+                  ?.chain()
+                  .focus()
+                  .setHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 })
+                  .run();
             }}
-          />
-        </label>
+          >
+            <option value={0}>Paragraph</option>
+            {[1, 2, 3, 4, 5, 6].map((level) => (
+              <option key={level} value={level}>
+                Heading {level}
+              </option>
+            ))}
+          </select>
+          <select
+            className="form-control"
+            aria-label="Font family"
+            value={selectedFont}
+            onChange={(e) =>
+              editor?.chain().focus().setFontFamily(e.target.value).run()
+            }
+          >
+            {Array.from(
+              new Set([
+                "Arial",
+                "Georgia",
+                "Times New Roman",
+                "Courier New",
+                "Verdana",
+                selectedFont,
+              ]),
+            ).map((font) => (
+              <option key={font}>{font}</option>
+            ))}
+          </select>
+          <select
+            className="form-control"
+            aria-label="Font size"
+            value={selectedSize}
+            onChange={(e) =>
+              editor?.chain().focus().setFontSize(e.target.value).run()
+            }
+          >
+            {Array.from(
+              new Set([
+                ...[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48].map(
+                  (n) => `${n}pt`,
+                ),
+                selectedSize,
+              ]),
+            )
+              .sort((a, b) => parseFloat(a) - parseFloat(b))
+              .map((size) => (
+                <option key={size} value={size}>
+                  {size.replace("pt", " pt")}
+                </option>
+              ))}
+          </select>
+        </div>
+        <div className="doc-tool-group">
+          {commands
+            .filter((c) =>
+              ["Bold", "Italic", "Underline", "Strikethrough"].includes(
+                c.label,
+              ),
+            )
+            .map(renderCommand)}
+          <label className="editor-tool doc-color" title="Text color">
+            <span>A</span>
+            <input
+              aria-label="Text color"
+              type="color"
+              value={editor?.getAttributes("textStyle").color || "#111827"}
+              onChange={(e) =>
+                editor?.chain().focus().setColor(e.target.value).run()
+              }
+            />
+          </label>
+          <label className="editor-tool doc-color" title="Text highlight color">
+            <span>▰</span>
+            <input
+              aria-label="Text highlight color"
+              type="color"
+              value={
+                editor?.getAttributes("textStyle").backgroundColor || "#fef08a"
+              }
+              onChange={(e) =>
+                editor?.chain().focus().setBackgroundColor(e.target.value).run()
+              }
+            />
+          </label>
+        </div>
+        <div className="doc-tool-group">
+          {commands
+            .filter((c) =>
+              [
+                "Align left",
+                "Align center",
+                "Align right",
+                "Justify",
+                "Bullet list",
+                "Numbered list",
+              ].includes(c.label),
+            )
+            .map(renderCommand)}
+        </div>
+        <div className="doc-tool-group">
+          <button
+            className="editor-tool"
+            onClick={() =>
+              editor
+                ?.chain()
+                .focus()
+                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                .run()
+            }
+          >
+            <Table2 size={17} /> Table
+          </button>
+          <label className="editor-tool cursor-pointer">
+            <ImagePlus size={17} /> Image
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              aria-label="Insert image"
+              className="sr-only"
+              onChange={(e) => {
+                void addImage(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
         {editor?.isActive("table") && (
           <>
             <button
@@ -735,24 +940,22 @@ export default function WordEditor({
           </>
         )}
       </div>
-      <div className="word-surface p-4 sm:p-8">
-        <EditorContent editor={editor} />
+      <div className="word-surface document-canvas">
+        <div className="document-paper-stage">
+          <EditorContent editor={editor} />
+        </div>
       </div>
-      <div className="editor-bar text-xs text-zinc-400">
+      <div className="document-statusbar">
         <span>{words} words</span>
         <span>{text.length} characters</span>
-        <span className="ml-auto">Local editing · No autosave</span>
+        <span className="doc-status-message" role="status">
+          {feedback ||
+            (initialDocument
+              ? "Editable PDF copy · export to save"
+              : "Changes remain in this tab · export to save")}
+        </span>
+        <span>{zoom}%</span>
       </div>
-      {feedback && (
-        <p role="status" className="px-4 pb-4 text-sm text-amber-300">
-          {feedback}
-        </p>
-      )}
-      <p className="border-t border-white/10 px-4 py-3 text-xs text-zinc-500">
-        Changes are held in this tab only. Export your DOCX before closing it.
-        Complex DOCX formatting and embedded objects may not survive round-trip
-        conversion.
-      </p>
     </section>
   );
 }

@@ -461,3 +461,67 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .word-paper .ProseMirror-selectednode { outline:2px solid #10b981; }
 .word-paper .tableWrapper { overflow-x:auto; }
 .editor-tool input[type=color] { width:22px; height:22px; border:0; border-radius:4px; cursor:pointer; background:transparent; }
+
+/* Focused document editor: compact chrome, large editable paper, DocuFree colors. */
+.editor-shell { height:100dvh; min-height:0; overflow:hidden; }
+.editor-shell .main-column { height:100%; min-height:0; }
+.editor-shell .sidebar { display:none; }
+.editor-shell .topbar { height:54px; padding:0 18px; gap:10px; }
+.editor-shell .topbar > div:first-child > button { display:none; }
+.editor-shell .page-wrap { padding:0; width:100%; max-width:none; flex:1; min-height:0; display:flex; overflow:hidden; }
+.editor-shell footer { display:none; }
+.doc-brand { display:flex; align-items:center; gap:8px; font-size:17px; font-weight:650; margin-right:12px; }
+.doc-brand .brand-logo { width:30px; height:30px; flex:0 0 30px; }
+.document-tool-page,.pdf-document-workspace,.document-mode-body { min-height:0; min-width:0; flex:1; display:flex; flex-direction:column; }
+.document-mode-body[hidden] { display:none!important; }
+.pdf-mode-bar,.document-titlebar { display:flex; flex-wrap:wrap; align-items:center; gap:11px; padding:10px 20px; background:var(--card); border-bottom:1px solid var(--border); }
+.document-open { display:flex; align-items:center; gap:7px; font-weight:600; font-size:13px; padding:8px 11px; border:1px solid var(--border); border-radius:7px; white-space:nowrap; }
+.document-open:hover { background:var(--muted); }
+.document-filename { font-size:13px; color:var(--muted-foreground); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pdf-mode-switch { display:flex; gap:3px; padding:3px; background:var(--muted); border:1px solid var(--border); border-radius:9px; }
+.pdf-mode-switch .editor-tool { min-height:30px; padding:5px 10px; white-space:nowrap; }
+.document-notice { display:flex; justify-content:space-between; gap:12px; font-size:11px; line-height:1.4; padding:7px 20px; color:var(--muted-foreground); background:var(--background); border-bottom:1px solid var(--border); }
+.document-empty { flex:1; min-height:0; display:grid; place-items:center; padding:24px; overflow:auto; background:var(--background); }
+.document-empty-card { width:min(480px,100%); display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; border:1px dashed var(--border); border-radius:16px; background:var(--card); padding:44px 32px; }
+.document-empty-card .icon-box { background:#10b98120; color:#10b981; width:58px; height:58px; border-radius:15px; }
+.document-empty-card h2 { font-size:22px; font-weight:650; letter-spacing:-.025em; }
+.document-empty-card p { color:var(--muted-foreground); font-size:13px; line-height:1.6; }
+.document-private { display:flex; align-items:center; gap:6px; color:var(--muted-foreground); font-size:11px; }
+.document-mode-body > .workspace-panel { border-radius:0; flex:1; overflow:auto; border:0; }
+.document-editor { flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; background:var(--card); }
+.document-titlebar { min-height:54px; gap:10px; }
+.document-name { flex:1; min-width:120px; display:flex; align-items:center; gap:8px; }
+.document-name > svg { flex-shrink:0; color:#10b981; }
+.document-name input { font-size:15px; font-weight:550; color:var(--foreground); background:transparent; border:1px solid transparent; border-radius:4px; min-width:90px; width:min(320px,100%); padding:6px; }
+.document-name input:hover,.document-name input:focus { border-color:var(--border); outline:none; }
+.doc-local-status { color:var(--muted-foreground); font-size:11px; white-space:nowrap; }
+.document-export { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.document-export .button-primary,.document-export .button-secondary { padding:7px 11px; font-size:12px; white-space:nowrap; }
+.document-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:3px; padding:7px 16px; background:var(--card); border-bottom:1px solid var(--border); z-index:2; }
+.doc-tool-group { display:flex; align-items:center; gap:2px; padding:0 7px; border-right:1px solid var(--border); flex-shrink:0; }
+.doc-tool-group:last-child { border-right:0; }
+.document-toolbar .editor-tool { min-height:32px; border-radius:5px; padding:5px 7px; }
+.document-toolbar .doc-tool { width:31px; }
+.document-toolbar .form-control { width:auto; max-width:145px; min-height:32px; padding:4px 20px 4px 7px; font-size:12px; background:transparent; border-color:transparent; }
+.document-toolbar .form-control:hover { border-color:var(--border); background:var(--muted); }
+.document-toolbar .form-control option { background:var(--card); color:var(--foreground); }
+.doc-color { gap:0; flex-direction:column; font-size:12px; font-weight:700; line-height:1; padding:3px 7px!important; }
+.doc-color input[type=color] { width:18px; height:10px; border:0; }
+.document-canvas { flex:1; min-height:0; overflow:auto; padding:28px 32px 44px; background:#24272b; }
+.light .document-canvas { background:#eef1f0; }
+.document-paper-stage { width:max-content; min-width:100%; display:flex; justify-content:center; }
+.document-editor .word-paper { width:var(--doc-page-width,595pt); min-height:var(--doc-page-height,842pt); max-width:none; padding:var(--doc-margin-y,54pt) var(--doc-margin-x,54pt); margin:0 auto; zoom:var(--doc-zoom,1); font-family:Arial,sans-serif; font-size:11pt; line-height:1.22; color:#18202b; border:1px solid #d9dedc; border-radius:1px; box-shadow:0 4px 16px #0003; caret-color:#162820; outline:none; overflow-wrap:anywhere; white-space:pre-wrap; }
+.document-editor .word-paper:focus { outline:none; }
+.document-editor .word-paper p { margin:0 0 3pt; }
+.document-editor .word-paper h1,.document-editor .word-paper h2,.document-editor .word-paper h3 { margin:6pt 0 4pt; }
+.document-editor .word-paper ::selection { background:#a7f3d0; color:#10251c; }
+.document-statusbar { display:flex; align-items:center; gap:14px; padding:8px 20px; font-size:11px; color:var(--muted-foreground); background:var(--card); border-top:1px solid var(--border); }
+.doc-status-message { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center; }
+@media (max-width:720px) { .editor-shell .topbar { padding:0 12px; } .editor-shell .topbar .text-zinc-500,.editor-shell .topbar .text-zinc-700 { display:none; } .doc-brand { margin-right:0; font-size:15px; } .document-titlebar,.pdf-mode-bar { padding:8px 10px; } .document-filename { display:none; } .pdf-mode-switch { margin-left:auto; } .pdf-mode-switch .editor-tool { font-size:11px; padding:5px 7px; } .document-toolbar { flex-wrap:nowrap; overflow-x:auto; padding:6px; } .document-canvas { padding:14px; } .document-notice { padding:6px 10px; } .doc-local-status { display:none; } .document-export { gap:4px; } .document-export .editor-tool { display:none; } .document-export .button-primary,.document-export .button-secondary { font-size:11px; padding:6px 8px; } .document-statusbar { padding:7px 10px; gap:7px; } }
+@media print {
+  body:has(.document-editor) .editor-shell,body:has(.document-editor) .editor-shell .main-column,body:has(.document-editor) .editor-shell .page-wrap,body:has(.document-editor) .document-tool-page,body:has(.document-editor) .pdf-document-workspace,body:has(.document-editor) .document-mode-body:not([hidden]),body:has(.document-editor) .document-editor,body:has(.document-editor) .document-canvas,body:has(.document-editor) .document-paper-stage { display:block!important; height:auto!important; min-height:0!important; overflow:visible!important; padding:0!important; margin:0!important; max-width:none!important; width:auto!important; background:white!important; }
+  body:has(.document-editor) .document-tool-page > :not(.word-workspace):not(.pdf-document-workspace) { display:none!important; }
+  body:has(.document-editor) .pdf-mode-bar,body:has(.document-editor) .document-notice,body:has(.document-editor) .document-titlebar,body:has(.document-editor) .document-toolbar,body:has(.document-editor) .document-statusbar { display:none!important; }
+  body:has(.document-editor) .document-editor .word-paper { color:#18202b; width:auto!important; max-width:none!important; min-height:0!important; padding:0!important; margin:0!important; border:0!important; zoom:1!important; box-shadow:none!important; }
+  body:has(.document-editor) .document-editor .word-paper table { break-inside:auto; }
+}

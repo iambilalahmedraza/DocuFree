@@ -26,13 +26,15 @@ import {
   type Output,
 } from "@/lib/pdf-tools";
 import PdfInlineEditor from "./PdfInlineEditor";
+import PdfDocumentWorkspace from "./PdfDocumentWorkspace";
 import PdfPageOrganizer from "./PdfPageOrganizer";
 import WordEditor from "./WordEditor";
 import SheetEditor from "./SheetEditor";
 
 export default function ToolWorkbench({ tool }: { tool: Tool }) {
-  if (tool.id === "edit-pdf" || tool.id === "sign-pdf")
-    return <PdfInlineEditor signing={tool.id === "sign-pdf"} />;
+  if (tool.id === "edit-pdf" || tool.id === "pdf-to-word")
+    return <PdfDocumentWorkspace docxOutput={tool.id === "pdf-to-word"} />;
+  if (tool.id === "sign-pdf") return <PdfInlineEditor signing />;
   if (
     tool.id === "merge-pdf" ||
     tool.id === "split-pdf" ||

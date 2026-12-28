@@ -22,7 +22,12 @@ test("PDF editor can enter text on-page and export an edited PDF", async ({
   page,
 }) => {
   await page.goto("/edit-pdf/");
-  await page.locator("input[type=file]").setInputFiles(await samplePdf());
+  await page
+    .getByLabel("Open PDF", { exact: true })
+    .setInputFiles(await samplePdf());
+  await page
+    .getByRole("button", { name: "Original page tools", exact: true })
+    .click();
   const paper = page.locator(".pdf-paper");
   await expect(paper).toBeVisible();
   await paper.click({ position: { x: 100, y: 130 } });
@@ -135,7 +140,12 @@ test("visual PDF replacement and signature placement remain on the page", async 
   page,
 }) => {
   await page.goto("/edit-pdf/");
-  await page.locator("input[type=file]").setInputFiles(await samplePdf());
+  await page
+    .getByLabel("Open PDF", { exact: true })
+    .setInputFiles(await samplePdf());
+  await page
+    .getByRole("button", { name: "Original page tools", exact: true })
+    .click();
   await expect(page.locator(".pdf-paper")).toBeVisible();
   await page
     .getByRole("button", { name: "Replace visually", exact: true })
@@ -209,14 +219,12 @@ test("spreadsheet exports and reimports multiple sheets", async ({ page }) => {
     "Second sheet data",
   );
   await page.reload();
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "roundtrip.xlsx",
-      mimeType:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      buffer: bytes,
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "roundtrip.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: bytes,
+  });
   await expect(
     page.getByRole("textbox", { name: "Cell A1", exact: true }),
   ).toHaveValue("First sheet data");
@@ -252,4 +260,91 @@ test("all sixteen tool routes load from the static export", async ({
     expect(response?.status()).toBe(200);
     await expect(page.locator("main h1")).toBeVisible();
   }
+});
+
+test("PDF default editor inserts into existing text and exports the changed document", async ({
+  page,
+}) => {
+  const pdf = await PDFDocument.create();
+  const normal = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const p = pdf.addPage([595, 842]);
+  p.drawText("Project overview", { x: 54, y: 770, size: 22, font: bold });
+  p.drawText("We build document tools for people who need to work", {
+    x: 54,
+    y: 730,
+    size: 12,
+    font: normal,
+  });
+  p.drawText("with files privately.", {
+    x: 54,
+    y: 716,
+    size: 12,
+    font: normal,
+  });
+  await page.goto("/edit-pdf/");
+  await page.getByLabel("Open PDF", { exact: true }).setInputFiles({
+    name: "project.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await pdf.save()),
+  });
+  const editor = page.getByRole("textbox", { name: "Document body" });
+  await expect(editor).toContainText(
+    "We build document tools for people who need to work with files privately.",
+  );
+  const paragraph = editor
+    .locator("p")
+    .filter({ hasText: "build document tools" });
+  await paragraph.click({ position: { x: 10, y: 8 } });
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.type(" freely");
+  await expect(paragraph).toContainText("We freely build document tools");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(paragraph).toContainText("We build document tools");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(paragraph).toContainText("We freely build document tools");
+  await page
+    .getByRole("button", { name: "Original page tools", exact: true })
+    .click();
+  await expect(page.locator(".pdf-paper")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Edit document", exact: true })
+    .click();
+  await expect(paragraph).toContainText("We freely build document tools");
+  // The PDF download is via browser printing: verify printable output retains real text.
+  const printed = await page.pdf({ preferCSSPageSize: true });
+  const parsed = await PDFDocument.load(printed);
+  expect(parsed.getPageCount()).toBe(1);
+  expect(printed.length).toBeGreaterThan(1000);
+  // Reopen the print output to confirm it includes the modified selectable text.
+  await page.reload();
+  await page.getByLabel("Open PDF", { exact: true }).setInputFiles({
+    name: "printed.pdf",
+    mimeType: "application/pdf",
+    buffer: printed,
+  });
+  await expect(editor).toContainText("We freely build document tools");
+  await page.goto("/pdf-to-word/");
+  await page.getByLabel("Open PDF", { exact: true }).setInputFiles({
+    name: "project.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(await pdf.save()),
+  });
+  await expect(editor).toContainText("We build document tools");
+  await editor
+    .locator("p")
+    .filter({ hasText: "We build document tools" })
+    .click({ position: { x: 10, y: 8 } });
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Updated: ");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export DOCX" }).click(),
+  ]);
+  const zip = await JSZip.loadAsync(await readFile((await download.path())!));
+  expect(await zip.file("word/document.xml")!.async("text")).toContain(
+    "Updated: ",
+  );
 });

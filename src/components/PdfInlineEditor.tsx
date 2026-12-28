@@ -34,10 +34,14 @@ const tools: { value: Mode; label: string }[] = [
 
 export default function PdfInlineEditor({
   signing = false,
+  initialFile,
+  hideOpen = false,
 }: {
   signing?: boolean;
+  initialFile?: File;
+  hideOpen?: boolean;
 }) {
-  const [file, setFile] = useState<File>();
+  const [file, setFile] = useState<File | undefined>(initialFile);
   const [page, setPage] = useState(1);
   const [count, setCount] = useState(0);
   const [view, setView] = useState<PageView>();
@@ -52,7 +56,7 @@ export default function PdfInlineEditor({
   const [zoom, setZoom] = useState(100);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(initialFile));
   const [gesture, setGesture] = useState<{
     id?: string;
     x: number;
@@ -371,18 +375,20 @@ export default function PdfInlineEditor({
   return (
     <section className="workspace-panel overflow-hidden">
       <div className="editor-bar">
-        <label className="button-secondary cursor-pointer">
-          <FileUp size={16} /> Open PDF
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            className="sr-only"
-            onChange={(e) => {
-              open(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-        </label>
+        {!hideOpen && (
+          <label className="button-secondary cursor-pointer">
+            <FileUp size={16} /> Open PDF
+            <input
+              type="file"
+              accept=".pdf,application/pdf"
+              className="sr-only"
+              onChange={(e) => {
+                open(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
         <span className="min-w-0 flex-1 truncate text-sm">
           {file?.name || "No document open"}
         </span>

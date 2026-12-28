@@ -35,9 +35,10 @@ export default function WorkspaceShell({ children }: { children: React.ReactNode
     return () => window.clearTimeout(timer);
   }, [searchOpen]);
   const active = tools.find((tool) => pathname === `/${tool.id}/` || pathname === `/${tool.id}`);
+  const documentRoute = Boolean(active && ["edit-pdf", "pdf-to-word", "edit-word", "word-to-pdf"].includes(active.id));
   const filtered = tools.filter((tool) => `${tool.title} ${tool.description} ${tool.category}`.toLowerCase().includes(query.toLowerCase()));
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${documentRoute ? "editor-shell" : ""}`}>
       {mobileOpen && <button className="fixed inset-0 z-30 bg-black/70 lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)}/>}
       <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""} ${mobileOpen ? "sidebar-mobile-open" : ""}`} aria-label="Tool navigation">
         <div className="flex items-center justify-between gap-2 px-4 py-5">
@@ -53,7 +54,7 @@ export default function WorkspaceShell({ children }: { children: React.ReactNode
         <div className="border-t border-white/10 px-4 py-4">{!collapsed && <><div className="mb-3 flex items-center gap-2 text-xs text-emerald-300"><ShieldCheck size={15}/> Your files stay yours</div><div className="flex items-center gap-4 text-xs text-zinc-500"><Link href="/privacy/" className="hover:text-white">Privacy</Link><Link href="/about/" className="hover:text-white">About</Link></div></>}</div>
       </aside>
       <div className="main-column">
-        <header className="topbar"><div className="flex min-w-0 items-center gap-3"><button className="icon-button lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={21}/></button><span className="text-zinc-500">Workspace</span><span className="text-zinc-700">/</span><span className="truncate font-medium text-zinc-200">{active?.title || (pathname.includes("privacy") ? "Privacy" : pathname.includes("about") ? "About" : "Overview")}</span></div><div className="flex shrink-0 items-center gap-3"><ThemeSwitcher/><button className="top-search" onClick={() => setSearchOpen(true)}><Search size={16}/><span className="hidden sm:inline">Search tools</span><kbd className="ml-4 hidden rounded border border-white/10 px-1.5 py-0.5 text-[10px] sm:inline">Ctrl K</kbd></button></div></header>
+        <header className="topbar"><div className="flex min-w-0 items-center gap-3">{documentRoute && <Link href="/" className="doc-brand" title="All tools"><span className="brand-logo"><FilePenLine size={19}/></span><span>Docu<span className="text-emerald-300">Free</span></span></Link>}<button className="icon-button lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={21}/></button><span className="text-zinc-500">{documentRoute ? "Editor" : "Workspace"}</span><span className="text-zinc-700">/</span><span className="truncate font-medium text-zinc-200">{active?.title || (pathname.includes("privacy") ? "Privacy" : pathname.includes("about") ? "About" : "Overview")}</span></div><div className="flex shrink-0 items-center gap-3"><ThemeSwitcher/><button className="top-search" onClick={() => setSearchOpen(true)}><Search size={16}/><span className="hidden sm:inline">Search tools</span><kbd className="ml-4 hidden rounded border border-white/10 px-1.5 py-0.5 text-[10px] sm:inline">Ctrl K</kbd></button></div></header>
         <div className="page-wrap">{children}</div>
         <footer className="border-t border-white/10 px-6 py-5 text-center text-xs text-zinc-600">DocuFree · Free forever · Local-first tools · No accounts or document uploads</footer>
       </div>
