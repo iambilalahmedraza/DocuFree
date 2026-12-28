@@ -1,4 +1,4 @@
-﻿import { PDFDocument, degrees, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, degrees, rgb, StandardFonts } from "pdf-lib";
 import JSZip from "jszip";
 import { asBlob, parsePages } from "./download";
 import { canvasBlob, imageCanvas } from "./image";
@@ -16,7 +16,7 @@ export async function pageCount(file: File): Promise<number> {
   return (await PDFDocument.load(await file.arrayBuffer())).getPageCount();
 }
 
-async function openPdf(file: File) {
+export async function openPdf(file: File) {
   const mod = await pdfjs();
   return mod.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
 }
@@ -48,7 +48,7 @@ export async function pdfText(file: File) {
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
       const content = await page.getTextContent();
-      const text = content.items.map((item) => ("str" in item ? item.str : "")).join(" ").trim();
+      const text = content.items.map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : " ") : "")).join("").trim();
       pages.push(text);
     }
     return pages;

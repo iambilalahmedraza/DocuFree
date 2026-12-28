@@ -1,131 +1,531 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CheckCircle2, Download, File, FileUp, LockKeyhole, X, AlertCircle } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  File,
+  FileUp,
+  LockKeyhole,
+  X,
+  AlertCircle,
+  ChevronUp,
+  ChevronDown,
+  Copy,
+} from "lucide-react";
 import type { Tool } from "@/lib/catalog";
-import { saveBlob } from "@/lib/download";
+import { saveBlob, safeName } from "@/lib/download";
 import { compressImage } from "@/lib/image";
-import { pageCount, processPdf, renderPdfPage, type PdfAction, type PdfOptions } from "@/lib/pdf-tools";
-import SignatureCanvas from "./SignatureCanvas";
+import {
+  openPdf,
+  processPdf,
+  pdfText,
+  type PdfAction,
+  type PdfOptions,
+  type Output,
+} from "@/lib/pdf-tools";
+import PdfInlineEditor from "./PdfInlineEditor";
+import PdfPageOrganizer from "./PdfPageOrganizer";
 import WordEditor from "./WordEditor";
 import SheetEditor from "./SheetEditor";
 
-const imageIds = new Set(["image-to-text", "compress-image"]);
-const pdfIds = new Set(["edit-pdf", "merge-pdf", "split-pdf", "compress-pdf", "rotate-pdf", "organize-pdf", "sign-pdf", "pdf-to-image", "image-to-pdf", "pdf-to-word", "word-to-pdf", "extract-text"]);
-
 export default function ToolWorkbench({ tool }: { tool: Tool }) {
+  if (tool.id === "edit-pdf" || tool.id === "sign-pdf")
+    return <PdfInlineEditor signing={tool.id === "sign-pdf"} />;
+  if (
+    tool.id === "merge-pdf" ||
+    tool.id === "split-pdf" ||
+    tool.id === "rotate-pdf" ||
+    tool.id === "organize-pdf"
+  )
+    return <PdfPageOrganizer action={tool.id} />;
+  if (tool.id === "edit-word" || tool.id === "word-to-pdf")
+    return <WordEditor printOnly={tool.id === "word-to-pdf"} />;
+  if (tool.id === "edit-excel") return <SheetEditor />;
+  return <ConversionWorkbench key={tool.id} tool={tool} />;
+}
+
+function Preview({ file, label }: { file: Blob; label: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    const timer = window.setTimeout(() => setUrl(objectUrl), 0);
+    return () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [file]);
+  // A local Blob URL should not be sent to the Next.js image optimization service.
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="conversion-image" src={url} alt={label} />
+  ) : null;
+}
+function ConversionWorkbench({ tool }: { tool: Tool }) {
   const [files, setFiles] = useState<File[]>([]);
-  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [count, setCount] = useState<number | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [opts, setOpts] = useState<PdfOptions>({ range: "1", angle: 90, text: "", page: 1, x: 12, y: 16, quality: 0.65 });
-  const inputRef = useRef<HTMLInputElement>(null);
-  const isPdf = files[0]?.name.toLowerCase().endsWith(".pdf");
-
+  const [quality, setQuality] = useState(0.65);
+  const [view, setView] = useState<{ image: Blob; count: number }>();
+  const [output, setOutput] = useState<Output>();
+  const [text, setText] = useState<string>();
+  const [page, setPage] = useState(1);
+  const input = useRef<HTMLInputElement>(null);
+  const pdf = files[0]?.name.toLowerCase().endsWith(".pdf");
+  const image =
+    files[0]?.type.startsWith("image/") ||
+    /\.(jpe?g|png|webp)$/i.test(files[0]?.name || "");
+  const textTool = ["extract-text", "image-to-text", "pdf-to-word"].includes(
+    tool.id,
+  );
+  const qualityTool = ["compress-image", "compress-pdf"].includes(tool.id);
   useEffect(() => {
-    let alive = true;
-    if (!files[0] || !isPdf) return;
+    if (!files[0] || !pdf) return;
+    let live = true;
     void (async () => {
+      let task: Awaited<ReturnType<typeof openPdf>> | undefined;
       try {
-        const n = await pageCount(files[0]);
-        if (!alive) return;
-        setCount(n);
-        setOpts((old) => ({ ...old, range: `1-${n}`, page: 1 }));
-        if (["edit-pdf", "sign-pdf", "organize-pdf", "rotate-pdf"].includes(tool.id)) {
-          const canvas = await renderPdfPage(files[0], 1, 0.8);
-          if (alive) setPreview(canvas.toDataURL("image/png"));
-        }
-      } catch (err) { if (alive) setError(err instanceof Error ? err.message : "Could not open PDF."); }
-    })();
-    return () => { alive = false; };
-  }, [files, isPdf, tool.id]);
-
-  function select(chosen: File[]) {
-    const allowed = chosen.filter((file) => {
-      const ext = file.name.split(".").pop()?.toLowerCase();
-      const accepted = tool.accepts.toLowerCase();
-      return (ext && accepted.includes(`.${ext}`)) || (file.type && accepted.includes(file.type.toLowerCase()));
-    });
-    if (!allowed.length) { setError("Choose a supported file type for this tool."); return; }
-    setFiles(tool.multiple ? [...files, ...allowed].slice(0, 60) : [allowed[0]]);
-    setCount(null); setPreview(null); setStatus(""); setError("");
-  }
-
-  async function run() {
-    setBusy(true); setError(""); setStatus("");
-    try {
-      if (!files.length) throw new Error("Choose a file first.");
-      if (imageIds.has(tool.id)) {
-        if (tool.id === "compress-image") {
-          const blob = await compressImage(files[0], opts.quality);
-          const filename = `${files[0].name.replace(/\.[^.]+$/, "")}-optimized.jpg`;
-          saveBlob(blob, filename);
-          setStatus(`Image downloaded (${(blob.size / 1024).toFixed(0)} KB; original ${(files[0].size / 1024).toFixed(0)} KB).`);
-        } else {
-          const { createWorker } = await import("tesseract.js");
-          const worker = await createWorker("eng");
-          try {
-            const result = await worker.recognize(files[0]);
-            const txt = result.data.text;
-            saveBlob(new Blob([txt], { type: "text/plain;charset=utf-8" }), `${files[0].name.replace(/\.[^.]+$/, "")}-ocr.txt`);
-            setStatus(`Recognized ${txt.trim().length} characters. Text downloaded.`);
-          } finally { await worker.terminate(); }
-        }
-      } else if (pdfIds.has(tool.id)) {
-        const output = await processPdf(tool.id as PdfAction, files, opts);
-        saveBlob(output.blob, output.filename);
-        setStatus(output.message || `${output.filename} downloaded successfully.`);
+        task = await openPdf(files[0]);
+        const doc = await task.promise;
+        if (!live) return;
+        const p = await doc.getPage(Math.min(page, doc.numPages));
+        const base = p.getViewport({ scale: 1 });
+        const viewport = p.getViewport({
+          scale: Math.min(1.5, 950 / Math.max(base.width, base.height)),
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas unavailable.");
+        await p.render({ canvas, canvasContext: context, viewport }).promise;
+        const blob = await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("Preview failed."))),
+            "image/png",
+          ),
+        );
+        if (live) setView({ image: blob, count: doc.numPages });
+      } catch (e) {
+        if (live)
+          setError(e instanceof Error ? e.message : "Preview unavailable.");
+      } finally {
+        if (task) await task.destroy().catch(() => {});
       }
-    } catch (err) { setError(err instanceof Error ? err.message : "Processing failed."); }
-    finally { setBusy(false); }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [files, pdf, page]);
+  function resetResult() {
+    setOutput(undefined);
+    setText(undefined);
+    setStatus("");
+    setError("");
   }
-
-  if (tool.id === "edit-word") return <WordEditor />;
-  if (tool.id === "edit-excel") return <SheetEditor />;
-
-  const pageSettings = ["split-pdf", "organize-pdf"].includes(tool.id);
-  const placementSettings = ["sign-pdf", "edit-pdf"].includes(tool.id);
-  const qualitySettings = ["compress-image", "compress-pdf"].includes(tool.id);
-  const hasSettings = pageSettings || placementSettings || qualitySettings || tool.id === "rotate-pdf";
-
+  function select(chosen: File[]) {
+    if (busy) return;
+    const allowed = chosen.filter((f) =>
+      tool.accepts
+        .split(",")
+        .some((a) =>
+          a.trim().startsWith(".")
+            ? f.name.toLowerCase().endsWith(a.trim())
+            : f.type === a.trim(),
+        ),
+    );
+    if (!allowed.length) {
+      setError("Choose a supported file type.");
+      return;
+    }
+    const next = tool.multiple ? [...files, ...allowed] : [allowed[0]];
+    if (next.length > 60) {
+      setError("Up to 60 files can be opened at once.");
+      return;
+    }
+    setFiles(next);
+    setPage(1);
+    setView(undefined);
+    resetResult();
+  }
+  function reorder(i: number, d: number) {
+    const next = [...files];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    setFiles(next);
+    resetResult();
+  }
+  async function run() {
+    if (!files.length) return;
+    setBusy(true);
+    resetResult();
+    setStatus("Processing locally…");
+    try {
+      if (tool.id === "compress-image") {
+        const blob = await compressImage(files[0], quality);
+        setOutput({
+          blob,
+          filename: `${safeName(files[0].name)}-optimized.jpg`,
+        });
+        setStatus("Preview ready. Review the result before downloading.");
+      } else if (tool.id === "image-to-text") {
+        const { createWorker } = await import("tesseract.js");
+        const worker = await createWorker("eng", undefined, {
+          logger: (m) => {
+            if (m.status === "recognizing text")
+              setStatus(`Recognizing text… ${Math.round(m.progress * 100)}%`);
+          },
+        });
+        try {
+          const result = await worker.recognize(files[0]);
+          setText(result.data.text);
+          setStatus(
+            "Review and correct the recognized text before downloading.",
+          );
+        } finally {
+          await worker.terminate();
+        }
+      } else if (textTool) {
+        const pages = await pdfText(files[0]);
+        setText(pages.join("\n\n"));
+        setStatus(
+          pages.some((p) => p.trim())
+            ? "Text extracted. Edit the result before downloading."
+            : "No selectable text detected. Try Image OCR for a scanned page.",
+        );
+      } else {
+        const opts: PdfOptions = {
+          range: "1",
+          angle: 90,
+          text: "",
+          page: 1,
+          x: 12,
+          y: 16,
+          quality,
+        };
+        const result = await processPdf(tool.id as PdfAction, files, opts);
+        setOutput(result);
+        setStatus(result.message || "Your file is ready to download.");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Processing failed.");
+      setStatus("");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function downloadText() {
+    if (text === undefined) return;
+    setBusy(true);
+    try {
+      const basename = safeName(files[0].name);
+      if (tool.id === "pdf-to-word") {
+        const { Document, Packer, Paragraph } = await import("docx");
+        const doc = new Document({
+          sections: [
+            {
+              children: text.split(/\r?\n/).map((line) => new Paragraph(line)),
+            },
+          ],
+        });
+        saveBlob(await Packer.toBlob(doc), `${basename}-text.docx`);
+      } else
+        saveBlob(
+          new Blob([text], { type: "text/plain;charset=utf-8" }),
+          `${basename}.txt`,
+        );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
-      <div className="space-y-5">
-        <div className="workspace-panel p-5 sm:p-8">
-          <div className="mb-5 flex items-center gap-3"><span className="icon-box"><FileUp size={21}/></span><div><h2 className="font-semibold">Upload your {tool.multiple ? "files" : "file"}</h2><p className="text-sm text-zinc-500">Processed locally in your browser. No account or upload to our servers.</p></div></div>
+    <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0 space-y-5">
+        <div className="workspace-panel p-5">
           <div
             className={`upload-zone ${dragging ? "upload-active" : ""}`}
-            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-            onDragLeave={(event) => { event.preventDefault(); setDragging(false); }}
-            onDrop={(event) => { event.preventDefault(); setDragging(false); select(Array.from(event.dataTransfer.files)); }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              select(Array.from(e.dataTransfer.files));
+            }}
           >
-            <FileUp className="mb-3 text-emerald-300" size={32}/>
-            <p className="text-base font-medium">Drag and drop files here</p>
-            <p className="mt-1 text-sm text-zinc-500">or choose them from your device</p>
-            <button className="button-primary mt-5" type="button" onClick={() => inputRef.current?.click()}>Browse files <ArrowRight size={16}/></button>
-            <input ref={inputRef} className="sr-only" type="file" accept={tool.accepts} multiple={tool.multiple} aria-label="Select documents" onChange={(event) => { select(Array.from(event.target.files || [])); event.target.value = ""; }}/>
+            <FileUp size={30} className="text-emerald-300" />
+            <p className="mt-3 font-medium">
+              Drop {tool.multiple ? "your files" : "a file"} here
+            </p>
+            <button
+              type="button"
+              className="button-primary mt-4"
+              disabled={busy}
+              onClick={() => input.current?.click()}
+            >
+              Browse files <ArrowRight size={16} />
+            </button>
+            <input
+              ref={input}
+              className="sr-only"
+              type="file"
+              accept={tool.accepts}
+              multiple={tool.multiple}
+              aria-label="Select documents"
+              onChange={(e) => {
+                select(Array.from(e.target.files || []));
+                e.target.value = "";
+              }}
+            />
           </div>
-          {files.length > 0 && <div className="mt-5 space-y-2" aria-live="polite">{files.map((file, index) => <div key={`${file.name}-${index}`} className="flex items-center gap-3 rounded-lg border border-white/10 bg-white/[.03] p-3"><File className="shrink-0 text-zinc-400" size={19}/><span className="min-w-0 flex-1 truncate text-sm">{file.name}</span><span className="text-xs text-zinc-500">{(file.size / 1024 / 1024).toFixed(2)} MB</span><button aria-label={`Remove ${file.name}`} className="rounded p-1 text-zinc-500 hover:bg-white/10 hover:text-white" onClick={() => { setFiles((old) => old.filter((_, i) => i !== index)); setStatus(""); }}><X size={16}/></button></div>)}</div>}
-          {count !== null && <p className="mt-4 text-sm text-zinc-400">PDF detected: {count} page{count === 1 ? "" : "s"}</p>}
+          {files.map((file, i) => (
+            <div
+              className="mt-3 flex items-center gap-2 rounded-lg border border-white/10 p-3"
+              key={`${file.name}-${i}`}
+            >
+              <File size={18} />
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {file.name}
+              </span>
+              <span className="text-xs text-zinc-400">
+                {(file.size / 1024).toFixed(0)} KB
+              </span>
+              {tool.multiple && (
+                <>
+                  <button
+                    className="editor-tool"
+                    aria-label={`Move ${file.name} earlier`}
+                    disabled={busy || i === 0}
+                    onClick={() => reorder(i, -1)}
+                  >
+                    <ChevronUp size={16} />
+                  </button>
+                  <button
+                    className="editor-tool"
+                    aria-label={`Move ${file.name} later`}
+                    disabled={busy || i === files.length - 1}
+                    onClick={() => reorder(i, 1)}
+                  >
+                    <ChevronDown size={16} />
+                  </button>
+                </>
+              )}
+              <button
+                className="editor-tool"
+                aria-label={`Remove ${file.name}`}
+                disabled={busy}
+                onClick={() => {
+                  setFiles(files.filter((_, n) => i !== n));
+                  setView(undefined);
+                  setPage(1);
+                  resetResult();
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ))}
         </div>
-        {preview && <div className="workspace-panel p-5"><h3 className="mb-3 text-sm font-medium text-zinc-300">First-page preview</h3><img className="mx-auto max-h-[440px] rounded-lg border border-white/10 object-contain" src={preview} alt="Preview of the first PDF page"/><p className="mt-3 text-xs text-zinc-500">Preview is for reference. Output will retain the original document except for requested operations.</p></div>}
+        {(image || view) && files[0] && (
+          <div className="workspace-panel overflow-hidden">
+            <div className="editor-bar">
+              <span className="text-sm font-semibold">Original preview</span>
+              {view && (
+                <div className="ml-auto flex items-center gap-2">
+                  <button
+                    className="editor-tool"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => p - 1)}
+                  >
+                    Previous
+                  </button>
+                  <span className="text-xs">
+                    {page} / {view.count}
+                  </span>
+                  <button
+                    className="editor-tool"
+                    disabled={page >= view.count}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="conversion-surface">
+              {image ? (
+                <Preview
+                  key={files[0].name + files[0].lastModified}
+                  file={files[0]}
+                  label="Original image"
+                />
+              ) : (
+                view && (
+                  <Preview
+                    key={`${page}:${view.image.size}`}
+                    file={view.image}
+                    label={`PDF page ${page}`}
+                  />
+                )
+              )}
+            </div>
+          </div>
+        )}
+        {text !== undefined && (
+          <div className="workspace-panel overflow-hidden">
+            <div className="editor-bar">
+              <span className="text-sm font-semibold">Editable text</span>
+              <button
+                className="editor-tool ml-auto"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(text)
+                    .then(() => setStatus("Text copied."))
+                    .catch(() =>
+                      setStatus(
+                        "Clipboard unavailable; select the text to copy.",
+                      ),
+                    );
+                }}
+              >
+                <Copy size={15} /> Copy
+              </button>
+            </div>
+            <textarea
+              aria-label="Extracted text"
+              className="conversion-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              spellCheck
+            />
+            <div className="editor-bar text-xs text-zinc-400">
+              {text.trim() ? text.trim().split(/\s+/).length : 0} words ·{" "}
+              {text.length} characters
+            </div>
+          </div>
+        )}
+        {output?.blob.type.startsWith("image/") && (
+          <div className="workspace-panel overflow-hidden">
+            <div className="editor-bar">
+              <span className="text-sm font-semibold">Optimized preview</span>
+              <span className="ml-auto text-xs">
+                {(output.blob.size / 1024).toFixed(0)} KB
+              </span>
+            </div>
+            <div className="conversion-surface">
+              <Preview
+                key={output.blob.size}
+                file={output.blob}
+                label="Optimized image"
+              />
+            </div>
+          </div>
+        )}
       </div>
-      <div className="space-y-5">
-        <div className="workspace-panel p-5"><h2 className="mb-4 font-semibold">{hasSettings ? "Tool settings" : "Ready to process"}</h2>
-          {pageSettings && <label className="field-label">Page order / selection<input className="form-control mt-2" value={opts.range} onChange={(event) => setOpts((o) => ({ ...o, range: event.target.value }))} placeholder="1,3,5-7"/><span className="field-hint">Example: 3,1,2 or 1-4. Repeat pages to duplicate them.</span></label>}
-          {tool.id === "rotate-pdf" && <label className="field-label">Rotation angle<select className="form-control mt-2" value={opts.angle} onChange={(event) => setOpts((o) => ({ ...o, angle: Number(event.target.value) }))}><option value={90}>90° clockwise</option><option value={180}>180°</option><option value={270}>270° clockwise</option></select></label>}
-          {placementSettings && <div className="space-y-4"><label className="field-label">Page number<input className="form-control mt-2" type="number" min={1} max={count || undefined} value={opts.page} onChange={(event) => setOpts((o) => ({ ...o, page: Number(event.target.value) }))}/></label><div className="grid grid-cols-2 gap-3"><label className="field-label">X position (%)<input type="number" min={0} max={100} className="form-control mt-2" value={opts.x} onChange={(event) => setOpts((o) => ({ ...o, x: Number(event.target.value) }))}/></label><label className="field-label">Y position (%)<input type="number" min={0} max={100} className="form-control mt-2" value={opts.y} onChange={(event) => setOpts((o) => ({ ...o, y: Number(event.target.value) }))}/></label></div><p className="field-hint">Coordinates are measured from the PDF page&apos;s bottom-left corner.</p>{tool.id === "edit-pdf" ? <label className="field-label">Text to add<textarea rows={4} maxLength={500} className="form-control mt-2 resize-y" value={opts.text} onChange={(event) => setOpts((o) => ({ ...o, text: event.target.value }))} placeholder="Type annotation text" /></label> : <SignatureCanvas onChange={(data) => setOpts((o) => ({ ...o, signature: data }))}/>}</div>}
-          {qualitySettings && <label className="field-label">Image quality: {Math.round(opts.quality * 100)}%<input className="mt-4 w-full accent-emerald-400" type="range" min={0.25} max={0.95} step={0.05} value={opts.quality} onChange={(event) => setOpts((o) => ({ ...o, quality: Number(event.target.value) }))}/><span className="field-hint">Lower values generally produce smaller files with more visible compression.</span></label>}
-          {!hasSettings && <p className="mb-4 text-sm leading-6 text-zinc-400">{tool.description} Choose {tool.multiple ? "your files in the intended order" : "a supported document"}, then download the result.</p>}
-          <button type="button" className="button-primary mt-6 w-full justify-center py-3" onClick={() => void run()} disabled={busy || files.length === 0}>{busy ? "Processing…" : "Process & download"}<Download size={17}/></button>
-          {error && <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-red-300"><AlertCircle size={17} className="mt-0.5 shrink-0"/>{error}</p>}
-          {status && <p role="status" className="mt-4 flex items-start gap-2 text-sm text-emerald-300"><CheckCircle2 size={17} className="mt-0.5 shrink-0"/>{status}</p>}
+      <aside className="space-y-5">
+        <div className="workspace-panel p-5">
+          <h2 className="font-semibold">
+            {qualityTool ? "Compression settings" : "Process file"}
+          </h2>
+          {qualityTool && (
+            <label className="field-label mt-4">
+              Quality: {Math.round(quality * 100)}%
+              <input
+                className="mt-3 w-full accent-emerald-400"
+                type="range"
+                min={0.25}
+                max={0.95}
+                step={0.05}
+                value={quality}
+                disabled={busy}
+                onChange={(e) => {
+                  setQuality(Number(e.target.value));
+                  resetResult();
+                }}
+              />
+              <span className="field-hint">
+                Lower quality generally produces a smaller file.
+              </span>
+            </label>
+          )}
+          <button
+            className="button-primary mt-5 w-full justify-center"
+            disabled={busy || !files.length}
+            onClick={() => void run()}
+          >
+            {busy
+              ? "Processing…"
+              : textTool
+                ? "Extract text"
+                : "Generate preview"}
+          </button>
+          {output && (
+            <div className="mt-4">
+              <p className="text-sm">
+                Output: {(output.blob.size / 1024).toFixed(0)} KB
+              </p>
+              {qualityTool && files[0] && (
+                <p className="mt-1 text-xs text-zinc-400">
+                  {output.blob.size < files[0].size
+                    ? `${Math.round((1 - output.blob.size / files[0].size) * 100)}% smaller`
+                    : "Output is not smaller than the original."}
+                </p>
+              )}
+              <button
+                className="button-primary mt-3 w-full justify-center"
+                onClick={() => saveBlob(output.blob, output.filename)}
+              >
+                <Download size={16} /> Download file
+              </button>
+            </div>
+          )}
+          {text !== undefined && (
+            <button
+              className="button-primary mt-4 w-full justify-center"
+              disabled={busy}
+              onClick={() => void downloadText()}
+            >
+              <Download size={16} /> Download{" "}
+              {tool.id === "pdf-to-word" ? "DOCX" : "TXT"}
+            </button>
+          )}
+          {error && (
+            <p
+              className="mt-4 flex items-start gap-2 text-sm text-red-400"
+              role="alert"
+            >
+              <AlertCircle size={17} className="shrink-0" />
+              {error}
+            </p>
+          )}
+          {status && (
+            <p
+              className="mt-4 flex items-start gap-2 text-sm text-emerald-300"
+              role="status"
+            >
+              <CheckCircle2 size={17} className="shrink-0" />
+              {status}
+            </p>
+          )}
         </div>
-        <div className="workspace-panel p-5"><div className="mb-3 flex items-center gap-2 text-sm font-semibold text-emerald-300"><LockKeyhole size={17}/> Private by design</div><p className="text-sm leading-6 text-zinc-400">Your files stay on your device. No uploads, sign-ups, watermarks, or paywalls.</p>{tool.note && <p className="mt-4 border-t border-white/10 pt-4 text-xs leading-5 text-amber-200/90">Important: {tool.note}</p>}</div>
-      </div>
+        <div className="workspace-panel p-5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+            <LockKeyhole size={16} /> Private by design
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-zinc-400">
+            Your document is processed on this device.
+          </p>
+          {tool.note && (
+            <p className="mt-4 text-xs leading-5 text-zinc-400">{tool.note}</p>
+          )}
+        </div>
+      </aside>
     </section>
   );
 }

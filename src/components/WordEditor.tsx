@@ -4,100 +4,755 @@ import { useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
-import { Download, FileUp, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Heading1, Heading2, Undo2, Redo2 } from "lucide-react";
+import { TextStyleKit } from "@tiptap/extension-text-style";
+import { TableKit } from "@tiptap/extension-table";
+import ImageExtension from "@tiptap/extension-image";
+import { imageCanvas } from "@/lib/image";
+import {
+  Download,
+  FileUp,
+  Bold,
+  Italic,
+  Underline as UnderlineIcon,
+  List,
+  ListOrdered,
+  Heading1,
+  Heading2,
+  Undo2,
+  Redo2,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  Printer,
+  FileText,
+  Strikethrough,
+  Table2,
+  ImagePlus,
+} from "lucide-react";
 import { saveBlob, safeName } from "@/lib/download";
 
-type RichNode = { type?: string; text?: string; attrs?: { level?: number }; marks?: { type: string }[]; content?: RichNode[] };
+type RichNode = {
+  type?: string;
+  text?: string;
+  attrs?: {
+    level?: number;
+    textAlign?: string;
+    src?: string;
+    width?: number;
+    height?: number;
+    colspan?: number;
+    rowspan?: number;
+  };
+  marks?: {
+    type: string;
+    attrs?: {
+      fontFamily?: string;
+      fontSize?: string;
+      color?: string;
+      backgroundColor?: string;
+    };
+  }[];
+  content?: RichNode[];
+};
 
-function linesFrom(node: RichNode): RichNode[] {
-  if (["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock"].includes(node.type || "")) {
-    if (node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock") return [node];
-    return (node.content || []).flatMap(linesFrom);
+function safeDocumentHtml(html: string) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  // Mammoth output is not sanitized. Do not load remote images or hyperlinks.
+  const allowed = new Set([
+    "TABLE",
+    "TBODY",
+    "THEAD",
+    "TR",
+    "TD",
+    "TH",
+    "IMG",
+    "P",
+    "H1",
+    "H2",
+    "H3",
+    "H4",
+    "H5",
+    "H6",
+    "STRONG",
+    "B",
+    "EM",
+    "I",
+    "U",
+    "S",
+    "STRIKE",
+    "DEL",
+    "UL",
+    "OL",
+    "LI",
+    "BLOCKQUOTE",
+    "PRE",
+    "CODE",
+    "BR",
+    "HR",
+    "DIV",
+    "SPAN",
+  ]);
+  for (const element of Array.from(doc.body.querySelectorAll("*"))) {
+    if (
+      [
+        "SCRIPT",
+        "STYLE",
+        "IFRAME",
+        "OBJECT",
+        "EMBED",
+        "VIDEO",
+        "AUDIO",
+        "SVG",
+      ].includes(element.tagName)
+    ) {
+      element.remove();
+      continue;
+    }
+    if (!allowed.has(element.tagName)) {
+      element.replaceWith(...Array.from(element.childNodes));
+      continue;
+    }
+    const imgSrc =
+      element.tagName === "IMG" ? element.getAttribute("src") : null;
+    const colspan = element.getAttribute("colspan"),
+      rowspan = element.getAttribute("rowspan");
+    const alt = element.getAttribute("alt");
+    for (const attribute of Array.from(element.attributes))
+      element.removeAttribute(attribute.name);
+    if (element.tagName === "IMG") {
+      if (
+        imgSrc &&
+        /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(imgSrc)
+      ) {
+        element.setAttribute("src", imgSrc);
+        if (alt) element.setAttribute("alt", alt);
+      } else element.remove();
+    }
+    if (["TD", "TH"].includes(element.tagName)) {
+      if (colspan && /^\d{1,2}$/.test(colspan))
+        element.setAttribute("colspan", colspan);
+      if (rowspan && /^\d{1,2}$/.test(rowspan))
+        element.setAttribute("rowspan", rowspan);
+    }
   }
-  return [];
+  return doc.body.innerHTML;
 }
 
-export default function WordEditor() {
+type Block = {
+  node: RichNode;
+  list?: "bullet" | "number";
+  depth: number;
+  quote: boolean;
+  restart?: boolean;
+};
+function blocksFrom(
+  nodes: RichNode[],
+  list?: Block["list"],
+  depth = 0,
+  quote = false,
+): Block[] {
+  const result: Block[] = [];
+  for (const node of nodes) {
+    if (node.type === "orderedList" || node.type === "bulletList") {
+      const nested = blocksFrom(
+        node.content || [],
+        node.type === "orderedList" ? "number" : "bullet",
+        list ? Math.min(8, depth + 1) : 0,
+        quote,
+      );
+      if (node.type === "orderedList" && nested.length)
+        nested[0].restart = true;
+      result.push(...nested);
+    } else if (node.type === "listItem" || node.type === "blockquote")
+      result.push(
+        ...blocksFrom(
+          node.content || [],
+          list,
+          depth,
+          quote || node.type === "blockquote",
+        ),
+      );
+    else if (
+      ["paragraph", "heading", "codeBlock", "horizontalRule", "image"].includes(
+        node.type || "",
+      )
+    )
+      result.push({ node, list, depth, quote });
+  }
+  return result;
+}
+
+export default function WordEditor({
+  printOnly = false,
+}: {
+  printOnly?: boolean;
+}) {
   const [name, setName] = useState("document");
   const [working, setWorking] = useState(false);
   const [feedback, setFeedback] = useState("");
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
-    extensions: [StarterKit, TextAlign.configure({ types: ["heading", "paragraph"] })],
-    content: "<h1>Untitled document</h1><p>Start writing here, or open a DOCX to edit its text.</p>",
-    editorProps: { attributes: { class: "word-paper min-h-[520px] outline-none" } },
+    extensions: [
+      StarterKit.configure({ link: false }),
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      TextStyleKit,
+      TableKit.configure({ table: { resizable: true } }),
+      ImageExtension.configure({
+        allowBase64: true,
+        resize: {
+          enabled: true,
+          minWidth: 60,
+          minHeight: 40,
+          alwaysPreserveAspectRatio: true,
+        },
+      }),
+    ],
+    enableInputRules: false,
+    content: "<p></p>",
+    editorProps: {
+      transformPastedHTML: safeDocumentHtml,
+      attributes: { class: "word-paper min-h-[520px] outline-none" },
+    },
   });
 
   async function load(file?: File) {
     if (!file || !editor) return;
-    setWorking(true); setFeedback("");
+    if (
+      editor.getText().trim() &&
+      !window.confirm("Replace the current document?")
+    )
+      return;
+    setWorking(true);
+    setFeedback("");
     try {
       const mammoth = await import("mammoth");
-      const converted = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-      editor.commands.setContent(converted.value);
+      const converted = await mammoth.convertToHtml({
+        arrayBuffer: await file.arrayBuffer(),
+      });
+      editor.commands.setContent(safeDocumentHtml(converted.value));
       setName(safeName(file.name));
-      setFeedback("DOCX imported. Check formatting before exporting; complex layout may change.");
-    } catch (error) { setFeedback(error instanceof Error ? error.message : "Could not import DOCX."); }
-    finally { setWorking(false); }
+      setFeedback(
+        "DOCX imported. Check formatting before exporting; complex layout may change.",
+      );
+    } catch (error) {
+      setFeedback(
+        error instanceof Error ? error.message : "Could not import DOCX.",
+      );
+    } finally {
+      setWorking(false);
+    }
   }
 
+  async function addImage(file?: File) {
+    if (!file || !editor) return;
+    try {
+      const canvas = await imageCanvas(file, 1200);
+      const width = Math.min(500, canvas.width);
+      editor
+        .chain()
+        .focus()
+        .setImage({
+          src: canvas.toDataURL("image/png"),
+          alt: file.name,
+          width,
+          height: Math.round((width * canvas.height) / canvas.width),
+        })
+        .run();
+    } catch (error) {
+      setFeedback(
+        error instanceof Error ? error.message : "Could not insert image.",
+      );
+    }
+  }
   async function download() {
     if (!editor) return;
-    setWorking(true); setFeedback("");
+    setWorking(true);
+    setFeedback("");
     try {
-      const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import("docx");
-      const blocks = ((editor.getJSON().content || []) as RichNode[]).flatMap(linesFrom);
-      const children = blocks.map((block) => {
-        const runs = (block.content || []).map((part) => new TextRun({
-          text: part.text || "",
-          bold: part.marks?.some((m) => m.type === "bold"),
-          italics: part.marks?.some((m) => m.type === "italic"),
-          underline: part.marks?.some((m) => m.type === "underline") ? {} : undefined,
-          strike: part.marks?.some((m) => m.type === "strike"),
-        }));
-        const heading = block.type === "heading"
-          ? block.attrs?.level === 1 ? HeadingLevel.HEADING_1 : block.attrs?.level === 2 ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_3
-          : undefined;
-        return new Paragraph({ children: runs.length ? runs : [new TextRun("")], heading });
+      const {
+        Document,
+        Packer,
+        Paragraph,
+        TextRun,
+        HeadingLevel,
+        AlignmentType,
+        LevelFormat,
+        Table,
+        TableRow,
+        TableCell,
+        ImageRun,
+        WidthType,
+      } = await import("docx");
+      const nodes = (editor.getJSON().content || []) as RichNode[];
+      const imageSizes = new Map<string, { width: number; height: number }>();
+      async function inspectImages(node: RichNode) {
+        if (
+          node.type === "image" &&
+          node.attrs?.src &&
+          /^data:image\/(png|jpeg);base64,/.test(node.attrs.src)
+        ) {
+          const img = new Image();
+          img.src = node.attrs.src;
+          await img.decode();
+          const width = Math.min(520, node.attrs.width || img.naturalWidth);
+          imageSizes.set(node.attrs.src, {
+            width,
+            height: Math.round((width * img.naturalHeight) / img.naturalWidth),
+          });
+        }
+        for (const child of node.content || []) await inspectImages(child);
+      }
+      for (const node of nodes) await inspectImages(node);
+      const alignment = {
+        left: AlignmentType.LEFT,
+        center: AlignmentType.CENTER,
+        right: AlignmentType.RIGHT,
+        justify: AlignmentType.JUSTIFIED,
+      };
+      function paragraph({ node: block, list, depth, quote, restart }: Block) {
+        if (
+          block.type === "image" &&
+          block.attrs?.src &&
+          imageSizes.has(block.attrs.src)
+        ) {
+          const src = block.attrs.src;
+          return new Paragraph({
+            children: [
+              new ImageRun({
+                type: src.startsWith("data:image/png") ? "png" : "jpg",
+                data: Uint8Array.from(atob(src.split(",")[1]), (c) =>
+                  c.charCodeAt(0),
+                ),
+                transformation: imageSizes.get(src)!,
+              }),
+            ],
+          });
+        }
+        const runs = (block.content || []).map((part) => {
+          const style = part.marks?.find((m) => m.type === "textStyle")?.attrs;
+          const size = style?.fontSize ? parseFloat(style.fontSize) : 0;
+          return new TextRun({
+            text: part.text || "",
+            break: part.type === "hardBreak" ? 1 : undefined,
+            bold: part.marks?.some((m) => m.type === "bold"),
+            italics: part.marks?.some((m) => m.type === "italic"),
+            underline: part.marks?.some((m) => m.type === "underline")
+              ? {}
+              : undefined,
+            strike: part.marks?.some((m) => m.type === "strike"),
+            font:
+              part.marks?.some((m) => m.type === "code") ||
+              block.type === "codeBlock"
+                ? "Courier New"
+                : style?.fontFamily || undefined,
+            color:
+              style?.color && /^#[0-9a-f]{6}$/i.test(style.color)
+                ? style.color.slice(1)
+                : undefined,
+            size:
+              Number.isFinite(size) && size > 0
+                ? Math.round(size * (style?.fontSize?.endsWith("pt") ? 2 : 1.5))
+                : undefined,
+            shading:
+              style?.backgroundColor &&
+              /^#[0-9a-f]{6}$/i.test(style.backgroundColor)
+                ? { fill: style.backgroundColor.slice(1) }
+                : undefined,
+          });
+        });
+        const heading =
+          block.type === "heading"
+            ? [
+                HeadingLevel.HEADING_1,
+                HeadingLevel.HEADING_2,
+                HeadingLevel.HEADING_3,
+                HeadingLevel.HEADING_4,
+                HeadingLevel.HEADING_5,
+                HeadingLevel.HEADING_6,
+              ][(block.attrs?.level || 1) - 1]
+            : undefined;
+        return new Paragraph({
+          children: runs.length ? runs : [new TextRun("")],
+          heading,
+          alignment:
+            alignment[block.attrs?.textAlign as keyof typeof alignment],
+          bullet: list === "bullet" ? { level: depth } : undefined,
+          numbering:
+            list === "number"
+              ? { reference: "docufree-numbered", level: depth, restart }
+              : undefined,
+          indent: quote ? { left: 480 } : undefined,
+          border:
+            block.type === "horizontalRule"
+              ? { bottom: { style: "single", size: 6, color: "94A3B8" } }
+              : undefined,
+        });
+      }
+      function exportNodes(
+        nodes: RichNode[],
+      ): (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] {
+        return nodes.flatMap<
+          InstanceType<typeof Paragraph> | InstanceType<typeof Table>
+        >((node) => {
+          if (node.type !== "table") return blocksFrom([node]).map(paragraph);
+          return [
+            new Table({
+              width: { size: 100, type: WidthType.PERCENTAGE },
+              rows: (node.content || []).map(
+                (row) =>
+                  new TableRow({
+                    children: (row.content || []).map((cell) => {
+                      const children = exportNodes(cell.content || []);
+                      return new TableCell({
+                        children: children.length
+                          ? children
+                          : [new Paragraph("")],
+                        columnSpan: cell.attrs?.colspan || 1,
+                        rowSpan: cell.attrs?.rowspan || 1,
+                        shading:
+                          cell.type === "tableHeader"
+                            ? { fill: "E2E8F0" }
+                            : undefined,
+                      });
+                    }),
+                  }),
+              ),
+            }),
+          ];
+        });
+      }
+      const children = exportNodes(nodes);
+      const doc = new Document({
+        numbering: {
+          config: [
+            {
+              reference: "docufree-numbered",
+              levels: Array.from({ length: 9 }, (_, level) => ({
+                level,
+                format: LevelFormat.DECIMAL,
+                text: `%${level + 1}.`,
+                alignment: AlignmentType.LEFT,
+                style: {
+                  paragraph: {
+                    indent: { left: 720 * (level + 1), hanging: 360 },
+                  },
+                },
+              })),
+            },
+          ],
+        },
+        sections: [
+          { children: children.length ? children : [new Paragraph("")] },
+        ],
       });
-      const doc = new Document({ sections: [{ children: children.length ? children : [new Paragraph("")] }] });
       saveBlob(await Packer.toBlob(doc), `${safeName(name)}.docx`);
       setFeedback("DOCX downloaded. Check the exported file before sharing.");
-    } catch (error) { setFeedback(error instanceof Error ? error.message : "Export failed."); }
-    finally { setWorking(false); }
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Export failed.");
+    } finally {
+      setWorking(false);
+    }
   }
 
   const commands = [
-    { label: "Bold", Icon: Bold, action: () => editor?.chain().focus().toggleBold().run(), active: editor?.isActive("bold") },
-    { label: "Italic", Icon: Italic, action: () => editor?.chain().focus().toggleItalic().run(), active: editor?.isActive("italic") },
-    { label: "Underline", Icon: UnderlineIcon, action: () => editor?.chain().focus().toggleUnderline().run(), active: editor?.isActive("underline") },
-    { label: "Heading 1", Icon: Heading1, action: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), active: editor?.isActive("heading", { level: 1 }) },
-    { label: "Heading 2", Icon: Heading2, action: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(), active: editor?.isActive("heading", { level: 2 }) },
-    { label: "Bullet list", Icon: List, action: () => editor?.chain().focus().toggleBulletList().run(), active: editor?.isActive("bulletList") },
-    { label: "Numbered list", Icon: ListOrdered, action: () => editor?.chain().focus().toggleOrderedList().run(), active: editor?.isActive("orderedList") },
-    { label: "Undo", Icon: Undo2, action: () => editor?.chain().focus().undo().run(), active: false },
-    { label: "Redo", Icon: Redo2, action: () => editor?.chain().focus().redo().run(), active: false },
+    {
+      label: "Bold",
+      Icon: Bold,
+      action: () => editor?.chain().focus().toggleBold().run(),
+      active: editor?.isActive("bold"),
+    },
+    {
+      label: "Italic",
+      Icon: Italic,
+      action: () => editor?.chain().focus().toggleItalic().run(),
+      active: editor?.isActive("italic"),
+    },
+    {
+      label: "Underline",
+      Icon: UnderlineIcon,
+      action: () => editor?.chain().focus().toggleUnderline().run(),
+      active: editor?.isActive("underline"),
+    },
+    {
+      label: "Heading 1",
+      Icon: Heading1,
+      action: () => editor?.chain().focus().toggleHeading({ level: 1 }).run(),
+      active: editor?.isActive("heading", { level: 1 }),
+    },
+    {
+      label: "Heading 2",
+      Icon: Heading2,
+      action: () => editor?.chain().focus().toggleHeading({ level: 2 }).run(),
+      active: editor?.isActive("heading", { level: 2 }),
+    },
+    {
+      label: "Bullet list",
+      Icon: List,
+      action: () => editor?.chain().focus().toggleBulletList().run(),
+      active: editor?.isActive("bulletList"),
+    },
+    {
+      label: "Numbered list",
+      Icon: ListOrdered,
+      action: () => editor?.chain().focus().toggleOrderedList().run(),
+      active: editor?.isActive("orderedList"),
+    },
+    {
+      label: "Strikethrough",
+      Icon: Strikethrough,
+      action: () => editor?.chain().focus().toggleStrike().run(),
+      active: editor?.isActive("strike"),
+    },
+    {
+      label: "Align left",
+      Icon: AlignLeft,
+      action: () => editor?.chain().focus().setTextAlign("left").run(),
+      active: editor?.isActive({ textAlign: "left" }),
+    },
+    {
+      label: "Align center",
+      Icon: AlignCenter,
+      action: () => editor?.chain().focus().setTextAlign("center").run(),
+      active: editor?.isActive({ textAlign: "center" }),
+    },
+    {
+      label: "Align right",
+      Icon: AlignRight,
+      action: () => editor?.chain().focus().setTextAlign("right").run(),
+      active: editor?.isActive({ textAlign: "right" }),
+    },
+    {
+      label: "Justify",
+      Icon: AlignJustify,
+      action: () => editor?.chain().focus().setTextAlign("justify").run(),
+      active: editor?.isActive({ textAlign: "justify" }),
+    },
+    {
+      label: "Undo",
+      Icon: Undo2,
+      action: () => editor?.chain().focus().undo().run(),
+      active: false,
+    },
+    {
+      label: "Redo",
+      Icon: Redo2,
+      action: () => editor?.chain().focus().redo().run(),
+      active: false,
+    },
   ];
 
+  const text = editor?.getText() || "";
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
   return (
-    <section className="workspace-panel overflow-hidden">
+    <section className="workspace-panel overflow-hidden word-workspace">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm hover:bg-white/5">
           <FileUp size={16} /> Open DOCX
-          <input className="sr-only" type="file" accept=".docx" onChange={(event) => { void load(event.target.files?.[0]); event.target.value = ""; }} />
+          <input
+            className="sr-only"
+            type="file"
+            aria-label="Open DOCX"
+            accept=".docx"
+            onChange={(event) => {
+              void load(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
         </label>
-        <div className="flex items-center gap-2">
-          <input aria-label="File name" className="form-control w-40" value={name} onChange={(event) => setName(event.target.value)} />
-          <button className="button-primary" onClick={() => void download()} disabled={!editor || working}><Download size={16} /> Export DOCX</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            aria-label="File name"
+            className="form-control w-40"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <button
+            className="button-secondary"
+            disabled={!editor || working}
+            onClick={() =>
+              saveBlob(
+                new Blob([text], { type: "text/plain;charset=utf-8" }),
+                `${safeName(name)}.txt`,
+              )
+            }
+          >
+            <FileText size={16} /> TXT
+          </button>
+          <button
+            className={printOnly ? "button-primary" : "button-secondary"}
+            disabled={!editor || working}
+            onClick={() => window.print()}
+          >
+            <Printer size={16} /> Save as PDF / print
+          </button>
+          <button
+            className="button-primary"
+            onClick={() => void download()}
+            disabled={!editor || working}
+          >
+            <Download size={16} /> Export DOCX
+          </button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-white/10 p-3" role="toolbar" aria-label="Text formatting">
-        {commands.map(({ label, Icon, action, active }) => <button type="button" key={label} onClick={action} aria-label={label} aria-pressed={Boolean(active)} title={label} className={`rounded-lg p-2 ${active ? "bg-emerald-400/20 text-emerald-300" : "text-zinc-300 hover:bg-white/10"}`}><Icon size={17}/></button>)}
+      <div
+        className="flex flex-wrap gap-1 border-b border-white/10 p-3"
+        role="toolbar"
+        aria-label="Text formatting"
+      >
+        {commands.map(({ label, Icon, action, active }) => (
+          <button
+            type="button"
+            key={label}
+            onClick={action}
+            aria-label={label}
+            aria-pressed={Boolean(active)}
+            title={label}
+            className="editor-tool"
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <Icon size={17} />
+          </button>
+        ))}
       </div>
-      <div className="word-surface p-4 sm:p-8"><EditorContent editor={editor} /></div>
-      {feedback && <p role="status" className="px-4 pb-4 text-sm text-amber-300">{feedback}</p>}
-      <p className="border-t border-white/10 px-4 py-3 text-xs text-zinc-500">Changes are held in this tab only. Export your DOCX before closing it. Complex DOCX formatting and embedded objects may not survive round-trip conversion.</p>
+      <div className="editor-bar" role="toolbar" aria-label="Fonts and inserts">
+        <select
+          className="form-control"
+          aria-label="Font family"
+          value={editor?.getAttributes("textStyle").fontFamily || "Arial"}
+          onChange={(e) =>
+            editor?.chain().focus().setFontFamily(e.target.value).run()
+          }
+        >
+          {[
+            "Arial",
+            "Georgia",
+            "Times New Roman",
+            "Courier New",
+            "Verdana",
+          ].map((font) => (
+            <option key={font}>{font}</option>
+          ))}
+        </select>
+        <select
+          className="form-control"
+          aria-label="Font size"
+          value={editor?.getAttributes("textStyle").fontSize || "11pt"}
+          onChange={(e) =>
+            editor?.chain().focus().setFontSize(e.target.value).run()
+          }
+        >
+          {[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48].map(
+            (size) => (
+              <option key={size} value={`${size}pt`}>
+                {size} pt
+              </option>
+            ),
+          )}
+        </select>
+        <label className="editor-tool">
+          Text color{" "}
+          <input
+            aria-label="Text color"
+            type="color"
+            value={editor?.getAttributes("textStyle").color || "#111827"}
+            onChange={(e) =>
+              editor?.chain().focus().setColor(e.target.value).run()
+            }
+          />
+        </label>
+        <label className="editor-tool">
+          Highlight{" "}
+          <input
+            aria-label="Text highlight color"
+            type="color"
+            value={
+              editor?.getAttributes("textStyle").backgroundColor || "#fef08a"
+            }
+            onChange={(e) =>
+              editor?.chain().focus().setBackgroundColor(e.target.value).run()
+            }
+          />
+        </label>
+        <button
+          className="editor-tool"
+          onClick={() =>
+            editor
+              ?.chain()
+              .focus()
+              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+              .run()
+          }
+        >
+          <Table2 size={17} /> Table
+        </button>
+        <label className="editor-tool cursor-pointer">
+          <ImagePlus size={17} /> Image
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label="Insert image"
+            className="sr-only"
+            onChange={(e) => {
+              void addImage(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        {editor?.isActive("table") && (
+          <>
+            <button
+              className="editor-tool"
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+            >
+              Add row
+            </button>
+            <button
+              className="editor-tool"
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+            >
+              Add column
+            </button>
+            <button
+              className="editor-tool"
+              onClick={() => editor.chain().focus().deleteRow().run()}
+            >
+              Delete row
+            </button>
+            <button
+              className="editor-tool"
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+            >
+              Delete column
+            </button>
+            <button
+              className="editor-tool"
+              onClick={() => editor.chain().focus().deleteTable().run()}
+            >
+              Delete table
+            </button>
+          </>
+        )}
+      </div>
+      <div className="word-surface p-4 sm:p-8">
+        <EditorContent editor={editor} />
+      </div>
+      <div className="editor-bar text-xs text-zinc-400">
+        <span>{words} words</span>
+        <span>{text.length} characters</span>
+        <span className="ml-auto">Local editing · No autosave</span>
+      </div>
+      {feedback && (
+        <p role="status" className="px-4 pb-4 text-sm text-amber-300">
+          {feedback}
+        </p>
+      )}
+      <p className="border-t border-white/10 px-4 py-3 text-xs text-zinc-500">
+        Changes are held in this tab only. Export your DOCX before closing it.
+        Complex DOCX formatting and embedded objects may not survive round-trip
+        conversion.
+      </p>
     </section>
   );
 }
