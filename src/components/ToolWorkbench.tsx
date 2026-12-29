@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -31,12 +31,42 @@ import PdfPageOrganizer from "./PdfPageOrganizer";
 import WordEditor from "./WordEditor";
 import SheetEditor from "./SheetEditor";
 import dynamic from "next/dynamic";
-const AdvancedTools=dynamic(()=>import("./AdvancedTools"));
-const ResumeBuilder=dynamic(()=>import("./ResumeBuilder"));
+// The tool controls must not appear interactive before their handlers attach.
+function LoadingTool() {
+  return (
+    <div className="workspace-panel p-6" role="status" aria-live="polite">
+      Preparing your local document workspace…
+    </div>
+  );
+}
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+const AdvancedTools = dynamic(() => import("./AdvancedTools"), {
+  ssr: false,
+  loading: LoadingTool,
+});
+const ResumeBuilder = dynamic(() => import("./ResumeBuilder"), {
+  ssr: false,
+  loading: LoadingTool,
+});
 
 export default function ToolWorkbench({ tool }: { tool: Tool }) {
-  if (tool.id === "resume-builder") return <ResumeBuilder/>;
-  if (["protect-pdf","unlock-pdf","watermark-pdf","fill-pdf","ocr-pdf","resize-image","bulk-convert"].includes(tool.id)) return <AdvancedTools key={tool.id} id={tool.id}/>;
+  const ready = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
+  if (!ready) return <LoadingTool />;
+  if (tool.id === "resume-builder") return <ResumeBuilder />;
+  if (
+    [
+      "protect-pdf",
+      "unlock-pdf",
+      "watermark-pdf",
+      "fill-pdf",
+      "ocr-pdf",
+      "resize-image",
+      "bulk-convert",
+    ].includes(tool.id)
+  )
+    return <AdvancedTools key={tool.id} id={tool.id} />;
   if (tool.id === "edit-pdf" || tool.id === "pdf-to-word")
     return <PdfDocumentWorkspace docxOutput={tool.id === "pdf-to-word"} />;
   if (tool.id === "sign-pdf") return <PdfInlineEditor signing />;

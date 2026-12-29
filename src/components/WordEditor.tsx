@@ -351,13 +351,19 @@ export default function WordEditor({
     },
   );
   function pageBreak() {
-    editor
-      ?.chain()
-      .focus()
+    if (!editor) return;
+    const inserted = editor
+      .chain()
       .splitBlock()
       .setParagraph()
       .updateAttributes("paragraph", { pageBreakBefore: true })
       .run();
+    if (inserted) {
+      // TipTap's focus command defers focus to an animation frame. Restore
+      // focus synchronously so the very next keystroke reaches the new page.
+      editor.view.focus();
+      editor.commands.scrollIntoView();
+    }
   }
   function findNext() {
     if (!editor || !matches.length) return;
@@ -1093,6 +1099,7 @@ export default function WordEditor({
         </button>
         <button
           className="editor-tool"
+          onMouseDown={(event) => event.preventDefault()}
           onClick={pageBreak}
           disabled={!editor}
           title="Ctrl+Enter"

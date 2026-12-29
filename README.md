@@ -1,48 +1,117 @@
-# DocuFree
+<p align="center">
+  <img src="public/docufree-logo.png" width="96" alt="DocuFree logo" />
+</p>
 
-**Free, accountless, local-first document workspace.** Built with Next.js and TypeScript, DocuFree processes files in the browser and produces a static `out/` directory. No API server, cloud database, paid SDK, subscriptions, or automatic uploads are required. A hosting provider's free-tier limits still apply.
+<h1 align="center">DocuFree</h1>
 
-## Start locally
+<p align="center"><strong>Your documents. Your device. No paywalls.</strong></p>
+<p align="center">
+  A free, local-first document workspace for everyday PDFs, Word documents, spreadsheets, images and resumes.
+</p>
 
-```sh
+<p align="center">
+  <a href="https://github.com/iambilalahmedraza/DocuFree/actions/workflows/qa.yml"><img src="https://github.com/iambilalahmedraza/DocuFree/actions/workflows/qa.yml/badge.svg?branch=main" alt="QA workflow status" /></a>
+</p>
+
+## Why DocuFree?
+
+Simple document tasks shouldn't require a subscription, a credit card, or an account. DocuFree uses browser-side processing to bring common document tools into one place, without uploading documents to an application backend.
+
+- **24 tools**, one responsive workspace.
+- **No signup, subscriptions or mandatory watermarks.**
+- **Local-first processing** with optional, user-controlled draft recovery.
+- Light, dark and system themes, keyboard navigation and searchable tools.
+- Deployable as a static Next.js site: no database, application server or paid API required. Hosting free-tier limits still apply.
+
+## Explore the tools
+
+| PDF essentials (11) | Conversion (6) |
+| --- | --- |
+| Edit PDF — flowing text and original-page overlay modes | PDF to Word |
+| Merge PDF | Word to PDF |
+| Split/extract pages | PDF to PNG |
+| Compress PDF | Images to PDF |
+| Rotate PDF | Extract PDF text |
+| Organize pages | Bulk file conversion |
+| Sign PDF | |
+| Protect PDF (AES-256) | |
+| Unlock PDF (known authorized password) | |
+| Watermark PDF | |
+| Fill PDF forms | |
+
+| Documents (2) | Images & OCR (4) | Career (1) |
+| --- | --- | --- |
+| Word editor | Compress image | ATS-friendly CV builder |
+| Spreadsheet editor | Crop & resize | |
+| | Image OCR | |
+| | Scanned PDF OCR | |
+
+### Document editing
+
+- Edit text directly, apply rich formatting, work with tables and images, find and replace, and configure page size, orientation, margins and page breaks.
+- Import and export common DOCX styles; generate DOCX and use browser printing for PDF.
+- Edit multiple worksheets, basic formulas, cell formatting, numbers and percentages; export XLSX or CSV.
+- Optional IndexedDB draft recovery, undo/redo and editing shortcuts.
+
+### Resume builder
+
+Create a resume with two single-column templates, live preview, a transparent ATS-readiness checklist and job-description keyword matching. Download native DOCX or use browser printing to save a selectable-text PDF.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User[Browser / local files] --> UI[Next.js + React workspace]
+  UI --> PDF[PDF.js / pdf-lib / QPDF WASM]
+  UI --> Office[TipTap / Mammoth / DOCX / XLSX utilities]
+  UI --> Image[Canvas / local Tesseract OCR]
+  UI --> Local[(Optional IndexedDB drafts)]
+  PDF --> Export[Local file downloads]
+  Office --> Export
+  Image --> Export
+```
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js App Router, React, TypeScript, Tailwind CSS |
+| PDF | PDF.js, pdf-lib, QPDF WebAssembly |
+| Document editing | TipTap, Mammoth, docx |
+| Spreadsheet and archives | Local XLSX/CSV utilities, JSZip |
+| OCR and images | Tesseract.js, Canvas APIs |
+| Recovery | IndexedDB |
+| Testing | Vitest, Playwright, GitHub Actions |
+
+Heavy browser engines and language data are served from the same origin. The build copies their pinned runtime assets locally. There is no application-server upload endpoint.
+
+## Getting started
+
+Node.js 24 and npm are recommended. Clone the repository and start the development server:
+
+```bash
+git clone https://github.com/iambilalahmedraza/DocuFree.git
+cd DocuFree
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. To deploy, configure `NEXT_PUBLIC_SITE_URL` to the actual HTTPS origin of your deployment (for canonical metadata, robots and sitemap), run `npm run build`, and publish `out/`. On PowerShell:
+Open http://localhost:3000.
 
-```powershell
-$env:NEXT_PUBLIC_SITE_URL = "https://YOUR-ACTUAL-DOMAIN"
-npm run build
-```
+## Deploy
 
-## 24 tools
+Import this repository into Vercel (or another static host), select the `main` branch, and configure:
 
-- **PDF essentials:** direct flowing text editor and original-page tools, merge, extract, organize, rotate, raster compress, sign, password protect/unlock (local QPDF WASM, 256-bit encryption), watermark and interactive AcroForm filling.
-- **Conversions:** PDF to PNG ZIP, images to PDF, PDF to Word, Word to PDF, extract PDF text, and multi-file conversion with individually reported failures.
-- **Documents:** rich-text Word editing, basic DOCX run styles and page setup, find/replace, manual page breaks, native DOCX and browser PDF printing. Spreadsheet editing with multiple worksheets, formulas, bold/italic, text/fill colors, alignment, number/currency/percentage formatting and XLSX/CSV export.
-- **Images & OCR:** image compression, crop and resize, English image OCR and multi-page scanned PDF OCR.
-- **Career:** two single-column ATS-friendly CV templates, live preview, transparent checklist, exact keyword matching against a pasted job description, editable DOCX and selectable-text print PDF.
+| Setting | Value |
+| --- | --- |
+| Install command | `npm ci` |
+| Build command | `npm run build` |
+| Static output | `out/` |
+| Environment variable | `NEXT_PUBLIC_SITE_URL` = your actual HTTPS deployment origin |
 
-### Privacy and recovery
+Do not set the origin to the test domain. The production origin powers canonical metadata, sitemap and robots.txt. The application requires no database credentials or API keys. With static export, serve the generated directory and all same-origin assets, including WASM and OCR language files. A provider's limits and terms apply.
 
-OCR language files, the OCR engine and the PDF encryption engine are served from the application origin, copied during predev/prebuild. Files and passwords are not transmitted to an application server. Optional local autosave creates an **unencrypted** IndexedDB draft; disabled by default. Enable only on a trusted browser. Recover or delete that draft from the editor. To recover a PDF's edit draft, reopen the same source PDF and show the relevant editing mode. Clearing site data removes saved drafts. PDF passwords are not persisted.
+## Quality and testing
 
-### Keyboard shortcuts
-
-In the document editor, Ctrl/Cmd+F or H opens find/replace, Ctrl/Cmd+S downloads DOCX, Ctrl/Cmd+Enter inserts a page break, and the usual rich-text formatting and undo shortcuts work. In the spreadsheet, Ctrl/Cmd+F or H opens value find/replace, Ctrl/Cmd+S downloads XLSX, and Enter/Tab navigate cells. Ctrl/Cmd+K opens global tool search.
-
-### Compatibility
-
-- PDF text mode is an editable reconstruction, not pixel-identical PDF stream editing. Original-page tools preserve fixed page layout, use non-redaction overlays, and have separate edits. Visual signatures are not cryptographic digital signatures.
-- DOCX and XLSX round-trip common formatting, not macros, arbitrary layouts, charts, pivot tables, advanced or cross-sheet formulas, embedded objects, or all Office styles. Complex Word documents fall back to semantic import. Spreadsheet formatting is intentionally limited to supported styles; common numeric formatting maps to approximate categories. Print pagination happens in the browser; the editor canvas is flowing, not a full Word pagination engine.
-- Office inputs have size/declared ZIP-expansion limits; PDF processing has per-tool page limits. Password unlocking is for authorized documents with known passwords. OCR is English-only, up to 20 scanned pages, produces editable text rather than a searchable PDF.
-- ATS checks and keyword coverage are transparent heuristics, not a guarantee of any employer's score. PDF exports use the browser's print dialog (choose Save as PDF).
-- A static host still serves the page and dependencies. Offline installation is not provided.
-
-## Quality gates
-
-```sh
+```bash
 npm ci
 npx tsc --noEmit
 npm run lint
@@ -55,4 +124,21 @@ TEST_BROWSER=firefox npm run test:e2e
 TEST_BROWSER=webkit npm run test:e2e
 ```
 
-The example origin is for testing, not deployment. The Playwright suite serves the static output, exercises real file processing and verifies independently parsed downloads. See [QA_REPORT.md](QA_REPORT.md) for actual outcomes, including any unexecuted checks.
+The test suite uses generated, non-sensitive fixtures and independently parses exported documents. CI runs lint, type checking, unit tests, dependency audit, static build and browser regression suites. Review the [QA report](QA_REPORT.md) for verified outcomes and untested environments. The example origin is used only in tests.
+
+## Privacy and compatibility
+
+- Files and PDF passwords are processed locally. Optional recovery saves **unencrypted** drafts in IndexedDB on your browser; clear them on shared devices. Reopen the original PDF to recover its edit draft. Passwords are not persisted.
+- Text PDF editing reconstructs a flowing document, rather than preserving every PDF object. Fixed-page edits use overlays, not secure redaction. PDF compression is lossy; visual signatures are not cryptographic digital signatures.
+- DOCX and XLSX support common formatting, not every Office feature. Complex layouts, macros, charts, pivot tables, advanced and cross-sheet formulas and embedded objects may not round-trip. Browser printing performs pagination.
+- OCR supports English text; scanned PDFs are limited to 20 pages and produce editable text, not a searchable PDF layer.
+- ATS checks are transparent heuristics, not a guarantee of an employer's score.
+- Free hosting still depends on the provider's limits. Independent security/accessibility review and physical-device testing are not yet complete.
+
+## Contributing and feedback
+
+See [implementation notes](DOCUFREE_IMPLEMENTATION.md) for architectural details and supported limits. Report reproducible bugs or suggest tools using [GitHub Issues](https://github.com/iambilalahmedraza/DocuFree/issues). Please use synthetic files when reporting bugs; do not attach sensitive documents or passwords.
+
+---
+
+Built by [Bilal Ahmed Raza](https://github.com/iambilalahmedraza) to make everyday document editing accessible to everyone.

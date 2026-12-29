@@ -287,7 +287,9 @@ test("DOCX preserves explicit run styling and page settings, replaces matches an
   await doc.click();
   await page.keyboard.press("End");
   await page.getByRole("button", { name: "Page break", exact: true }).click();
+  await expect(doc).toBeFocused();
   await page.keyboard.type("Second page");
+  await expect(doc).toContainText("Second page");
   const zip = await JSZip.loadAsync(await dl(page, "Export DOCX")),
     xml = await zip.file("word/document.xml")!.async("text");
   expect(xml).toContain("pageBreakBefore");
@@ -329,6 +331,7 @@ test("spreadsheet styling round-trips in native XLSX with number formatting and 
   await page.goto("/edit-excel/");
   const a1 = page.getByLabel("Cell A1", { exact: true });
   await a1.fill("0.25");
+  await expect(a1).toHaveValue("0.25");
   await page.getByRole("button", { name: "Bold cell" }).click();
   await page.getByLabel("Number format").selectOption("percent");
   await page.getByLabel("Cell alignment").selectOption("right");
@@ -364,6 +367,7 @@ test("resume live preview, ATS keyword comparison, DOCX and print PDF", async ({
 }) => {
   await page.goto("/resume-builder/");
   await page.getByLabel("Full name", { exact: true }).fill("Bilal QA");
+  await expect(page.getByLabel("Resume preview")).toContainText("Bilal QA");
   await page.getByLabel("Professional title", { exact: true }).fill("Engineer");
   await page.getByLabel("Email", { exact: true }).fill("bilal@example.com");
   await page
